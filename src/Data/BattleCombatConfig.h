@@ -4,8 +4,9 @@
 #include <string>
 
 struct EnemyCombatConfig {
-    int baseHitPoints = 10;
-    int day2BaseHitPoints = 20;
+    int generatorHitPoints = 14;
+    int day2GeneratorHitPoints = 14;
+    int baseHitPoints = 1;
     float radius = 0.9f;
     float dropStartHeight = 37.7f;
     float deploymentMinimumX = -20.0f;
@@ -132,22 +133,29 @@ struct BossCombatConfig {
     float boxerRocketDodgeDuration = 0.30f;
     float boxerRocketDodgeSpeed = 11.0f;
     float boxerRocketDodgeCooldown = 0.90f;
+    float boxerPunchDodgeDelay = 0.10f;
+    float boxerPostDodgeAttackProgress = 0.50f;
     float spreadPressureDistance = 8.0f;
     float spreadPressureRearmDistance = 9.0f;
     float spreadPressureDuration = 0.4f;
     float spreadPressureDecaySpeed = 2.0f;
     float spreadPressureRetreatSpeed = 0.4f;
+    float spreadHitPressureWindow = 1.20f;
+    int spreadHitPressureCount = 2;
+    float spreadRepositionCooldown = 1.50f;
+    float spreadRepositionDistance = 4.0f;
+    float spreadRepositionDuration = 0.35f;
     float spreadBurstCooldown = 10.0f;
     float crystalSpikeInitialDelay = 1.4f;
     float crystalSpikeInterval = 4.5f;
     float crystalCubeInitialDelay = 2.8f;
     float crystalCubeInterval = 6.2f;
-    float crystalLaunchDuration = 0.38f;
+    float crystalLaunchSpeed = 35.0f;
     float crystalReloadDuration = 2.40f;
     float crystalHaloRadius = 4.35f;
     float crystalHaloBackOffset = 3.4f;
     float crystalHaloRotationSpeed = 0.85f;
-    float crystalLaunchHeight = 8.0f;
+    float crystalExitWorldY = 35.0f;
     float crystalRemoteSpawnMargin = 1.25f;
     float chargePrepareDuration = 0.9f;
     float chargeSpeed = 40.0f;
@@ -188,14 +196,19 @@ struct BossCombatConfig {
     float boxerStrikeOffset = 4.5f;
     float boxerStrikePullbackDistance = 3.5f;
     float needleTipOffset = 2.2f;
+    // The Needle Combo uses the cone OBJ's local -Z tip; Boxer keeps needleTipOffset.
+    float needleComboTipOffset = 6.4f;
     float needleStrikeRadius = 0.95f;
     float needleWindupDuration = 0.65f;
     float needlePullbackDistance = 3.25f;
-    float needleDashSpeed = 24.0f;
+    float needleDashSpeed = 34.0f;
+    float needleTrackingLockDistance = 8.0f;
     float needleFrontDistance = 4.25f;
     float needleStrikeDuration = 0.20f;
     float needleStrikeOffset = 4.75f;
     float needleStrikePauseDuration = 0.18f;
+    float needleComboRepeatCheckInterval = 6.0f;
+    float needleComboRepeatChance = 0.12f;
     float barrageFlightHeightOffset = 12.0f;
     float barrageDeploymentZ = 34.5f;
     float barrageTurnUpDuration = 0.65f;
@@ -209,12 +222,14 @@ struct BossCombatConfig {
     float barrageChargeTransitionDuration = 0.55f;
     float spreadWindupDuration = 0.25f;
     float spreadSpinDuration = 0.9f;
+    float spreadRecoveryDuration = 1.0f;
+    float spreadRotationCount = 3.0f;
     float spreadBurstRadius = 9.5f;
     float punchKnockbackDistance = 1.75f;
     float rocketKnockbackDistance = 2.50f;
     float lightKnockbackDuration = 0.18f;
-    float ultimateStaggerDuration = 0.65f;
-    float ultimateWallImpactPauseDuration = 0.20f;
+    float ultimateKnockdownPauseDuration = 0.55f;
+    float ultimateGetUpDuration = 0.80f;
     float defeatLaunchHorizontalSpeed = 8.0f;
     float defeatLaunchUpwardSpeed = 11.0f;
     float defeatGravity = 9.0f;

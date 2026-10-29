@@ -29,9 +29,11 @@
 #include "Game/GameFlow.h"
 #include "Gameplay/Tutorial/TutorialSession.h"
 #include "Gameplay/Tutorial/TutorialEncounter.h"
+#include "Gameplay/Tutorial/TutorialIntroPresentation.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
 #include "Rendering/FullGameUi.h"
+#include "Rendering/CombatRadar.h"
 #include "Rendering/UiRenderer.h"
 #include "Rendering/BattleHitboxOverlay.h"
 #include "Collision/Collision.h"
@@ -45,6 +47,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -136,6 +139,10 @@ int Application::Run(const ApplicationOptions& options) {
     }
     const std::filesystem::path executableDirectory =
         std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(basePath)));
+    const std::filesystem::path encounterDirectory = options.encounterDirectory.empty()
+        ? executableDirectory : std::filesystem::path(std::u8string(
+            reinterpret_cast<const char8_t*>(options.encounterDirectory.data()),
+            options.encounterDirectory.size()));
     std::vector<MeshData> meshes;
     ModelScene previewScene;
     std::vector<FirstPersonTarget> firstPersonTargets;
@@ -312,8 +319,9 @@ int Application::Run(const ApplicationOptions& options) {
                 options.battlePreview == BattlePreviewKind::Day2) {
                 const char* name = options.battlePreview == BattlePreviewKind::Day1
                     ? "day1-encounter.cfg" : "day2-encounter.cfg";
-                if (!LoadEncounterConfig(executableDirectory / name, encounter, loadError)) {
+                if (!LoadEncounterConfig(encounterDirectory / name, encounter, loadError)) {
                     SDL_Log("%s", loadError.c_str());
+                    uiRenderer.Shutdown();
                     renderer.Shutdown();
                     SDL_DestroyWindow(window);
                     SDL_Quit();
@@ -361,7 +369,9 @@ int Application::Run(const ApplicationOptions& options) {
         SDL_Log("Player combat test: H projectile, J charge impact, K spread burst, R reset");
     }
     if (battlePreview) {
-        SDL_Log("Battle preview: Enter start, R reset, WASD move, mouse look, mouse buttons attack");
+        SDL_Log("Battle preview: Enter start, R reset, B/L3 radar, WASD move, mouse look, mouse buttons attack");
+        if (options.battlePreview == BattlePreviewKind::Boss)
+            SDL_Log("Boss preview: after the entrance, press C to test Needle Combo");
     }
 
     bool isRunning = true;
@@ -381,9 +391,13 @@ int Application::Run(const ApplicationOptions& options) {
             cockpitPresentation.Update(static_cast<float>(FixedStepClock::kStepSeconds));
     }
     bool tutorialPendingStart = false;
+    bool visualLinkContactPending = false;
+    int pendingTutorialPersonnelTicks = 0;
+    TutorialIntroPresentation tutorialIntro;
     bool combatThirdPerson = false;
     bool combatDataVisible = false;
-    int combatModelMode = 0;
+    RadarDisplayMode radarMode = RadarDisplayMode::CenterOnly;
+    bool cockpitHidden = false;
     double fullGameElapsed = 0.0;
     float damageVignetteRemaining = 0.0f;
     float damageVignetteDuration = 0.0f;
@@ -474,10 +488,14 @@ int Application::Run(const ApplicationOptions& options) {
                     if (stepInput.game.toggleThirdPerson.pressed)
                         combatThirdPerson = !combatThirdPerson;
                     if (stepInput.game.cycleCockpitModel.pressed)
-                        combatModelMode = (combatModelMode + 1) % 4;
+                        cockpitHidden = !cockpitHidden;
                     if (stepInput.game.toggleCombatData.pressed)
                         combatDataVisible = !combatDataVisible;
+                    if (stepInput.game.cycleRadarMode.pressed)
+                        radarMode = NextRadarDisplayMode(radarMode);
                 }
+                if (battlePreview && stepInput.game.cycleRadarMode.pressed)
+                    radarMode = NextRadarDisplayMode(radarMode);
                 if (gameFlow) {
                     fullGameElapsed += FixedStepClock::kStepSeconds;
                     const bool tutorialWasComplete = tutorial->IsComplete();
@@ -485,8 +503,11 @@ int Application::Run(const ApplicationOptions& options) {
                         (stepInput.game.skip.pressed ||
                          (stepInput.game.skipPhase.pressed && !tutorial->IsComplete()))) {
                         tutorial->SkipToFreePractice();
+                        tutorialIntro.Reset();
                         firstPersonGame->BeginTutorialCockpitAlignment();
                         combatFeedback->StopTutorialVoice();
+                        pendingTutorialPersonnelTicks = 0;
+                        visualLinkContactPending = false;
                         combatFeedback->StopCue("cockpitStart");
                         cockpitPresentation.Reset();
                         cockpitStartupRemaining = 0.0f;
@@ -506,10 +527,14 @@ int Application::Run(const ApplicationOptions& options) {
                         combatFeedback->StopCue("cockpitStart");
                         combatFeedback->StopCue("systemOffline");
                         combatFeedback->StopTutorialVoice();
+                        pendingTutorialPersonnelTicks = 0;
+                        visualLinkContactPending = false;
+                        tutorialIntro.Reset();
                         offlineRestartCuePlayed = false;
                         combatSession.reset();
                         tutorialEncounter.reset();
                         firstPersonGame->ResetCombatState();
+                        firstPersonGame->SetDefenseBarrierActive(true);
                         if (fullGame) {
                             std::vector<std::string> targetIds;
                             for (const FirstPersonTarget& target : firstPersonGame->GetTargets())
@@ -534,7 +559,7 @@ int Application::Run(const ApplicationOptions& options) {
                         cockpitPresentation.Reset();
                         combatThirdPerson = false;
                         combatDataVisible = false;
-                        combatModelMode = 0;
+                        cockpitHidden = false;
                         tutorialPendingStart = false;
                         if (phase == FlowPhase::Tutorial) {
                             BattleCombatConfig battleConfig;
@@ -560,7 +585,7 @@ int Application::Run(const ApplicationOptions& options) {
                                 ? "day1-encounter.cfg" : "day2-encounter.cfg";
                             if (!LoadBattleCombatConfig(executableDirectory, battleConfig, loadError) ||
                                 (kind != BattlePreviewKind::Boss &&
-                                !LoadEncounterConfig(executableDirectory / encounterName,
+                                !LoadEncounterConfig(encounterDirectory / encounterName,
                                     encounter, loadError))) {
                                 SDL_Log("%s", loadError.c_str());
                                 exitCode = 1;
@@ -621,14 +646,38 @@ int Application::Run(const ApplicationOptions& options) {
                             if (combatSession && !combatSession->IsPractice())
                                 combatSession->Start(options.smokeTest);
                             if (tutorialPendingStart) {
-                                tutorial->Start(ObserveTutorial(*firstPersonGame));
-                                firstPersonGame->BeginTutorialVisualCheck();
-                                tutorialEncounter->Start(*firstPersonGame);
+                                tutorialIntro.Start();
+                                firstPersonGame->BeginTutorialBaseBriefing();
+                                combatFeedback->PlayTutorialRadioBeep();
+                                pendingTutorialPersonnelTicks =
+                                    TutorialIntroPresentation::kRadioBeepTicks;
                                 tutorialPendingStart = false;
                             }
                         }
                         continue;
                     }
+                    if (gameFlow->GetPhase() == FlowPhase::Tutorial &&
+                        tutorialIntro.IsActive()) {
+                        if (pendingTutorialPersonnelTicks > 0) {
+                            --pendingTutorialPersonnelTicks;
+                            if (pendingTutorialPersonnelTicks == 0)
+                                combatFeedback->PlayTutorialVoice("personnel.wav", false);
+                        }
+                        tutorialIntro.Update();
+                        firstPersonGame->SetTutorialBaseBriefingProgress(
+                            tutorialIntro.GetBaseFacingProgress());
+                        if (!tutorialIntro.IsActive()) {
+                            combatFeedback->PlayTutorialVoice(
+                                "system/system_check_start.wav");
+                            tutorial->Start(ObserveTutorial(*firstPersonGame), false);
+                            visualLinkContactPending = true;
+                            firstPersonGame->BeginTutorialVisualCheck();
+                            tutorialEncounter->Start(*firstPersonGame);
+                        }
+                        continue;
+                    }
+                    if (gameFlow->GetPhase() == FlowPhase::Tutorial)
+                        tutorialIntro.Update();
                     if (gameFlow->GetPhase() == FlowPhase::Tutorial &&
                         tutorial->IsComplete() && !combatSession) {
                         BattleCombatConfig battleConfig;
@@ -681,8 +730,45 @@ int Application::Run(const ApplicationOptions& options) {
                         if (tutorial->GetStep() != previousStep)
                             tutorialEncounter->EnterStep(tutorial->GetStep(),
                                 *firstPersonGame);
-                        if (const char* cue = tutorial->ConsumeVoiceCue())
-                            combatFeedback->PlayTutorialVoice(cue);
+                        const TutorialVoiceCue cue = tutorial->ConsumeVoiceCue();
+                        bool contactStartedThisTick = false;
+                        if (cue.path != nullptr) {
+                            if (cue.type == TutorialVoiceCueType::Stage) {
+                                combatFeedback->PlayTutorialRadioBeep();
+                                pendingTutorialPersonnelTicks =
+                                    TutorialIntroPresentation::kRadioBeepTicks;
+                                contactStartedThisTick = true;
+                                tutorialIntro.HidePersonnelCue();
+                            } else {
+                                pendingTutorialPersonnelTicks = 0;
+                                combatFeedback->PlayTutorialVoice(cue.path);
+                                if (cue.type == TutorialVoiceCueType::Reminder)
+                                    tutorialIntro.ShowPersonnelCue(tutorial->GetStep());
+                                else
+                                    tutorialIntro.HidePersonnelCue();
+                            }
+                        }
+                        if (visualLinkContactPending &&
+                            !combatFeedback->IsTutorialVoicePlaying()) {
+                            visualLinkContactPending = false;
+                            if (tutorial->GetStep() == TutorialStep::VisualLink &&
+                                !tutorial->IsConfirming()) {
+                                combatFeedback->PlayTutorialRadioBeep();
+                                pendingTutorialPersonnelTicks =
+                                    TutorialIntroPresentation::kRadioBeepTicks;
+                                contactStartedThisTick = true;
+                            }
+                        }
+                        if (pendingTutorialPersonnelTicks > 0 &&
+                            !contactStartedThisTick) {
+                            if (tutorial->IsConfirming()) {
+                                pendingTutorialPersonnelTicks = 0;
+                                combatFeedback->StopTutorialRadioBeep();
+                            } else if (--pendingTutorialPersonnelTicks == 0) {
+                                combatFeedback->PlayTutorialVoice("personnel.wav", false);
+                                tutorialIntro.ShowPersonnelCue(tutorial->GetStep());
+                            }
+                        }
                         if (tutorial->IsComplete() && !combatSession) {
                             BattleCombatConfig battleConfig;
                             if (!LoadBattleCombatConfig(executableDirectory,
@@ -736,21 +822,46 @@ int Application::Run(const ApplicationOptions& options) {
                             firstPersonGame->ResetCombatState();
                             tutorialEncounter->ResetTargets(*firstPersonGame);
                             combatThirdPerson = false;
-                            combatModelMode = 0;
+                            cockpitHidden = false;
                         }
                     }
                     const BattlePhase previousPhase = combatSession->GetPhase();
+                    if (!combatSession->IsPractice() &&
+                        (options.battlePreview == BattlePreviewKind::Day1 ||
+                         options.battlePreview == BattlePreviewKind::Day2 ||
+                         (gameFlow && (gameFlow->GetPhase() == FlowPhase::Day1 ||
+                                       gameFlow->GetPhase() == FlowPhase::Day2))) &&
+                        (stepInput.game.resetTarget.pressed ||
+                         ((previousPhase == BattlePhase::Ready ||
+                           previousPhase == BattlePhase::GameOver) &&
+                          stepInput.game.battleStart.pressed))) {
+                        const bool day1 = options.battlePreview == BattlePreviewKind::Day1 ||
+                            (gameFlow && gameFlow->GetPhase() == FlowPhase::Day1);
+                        EncounterConfig updated;
+                        const std::filesystem::path path = encounterDirectory /
+                            (day1 ? "day1-encounter.cfg" : "day2-encounter.cfg");
+                        if (!LoadEncounterConfig(path, updated, loadError)) {
+                            SDL_Log("%s", loadError.c_str());
+                            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+                                "Encounter config error", loadError.c_str(), window);
+                            continue;
+                        }
+                        combatSession->SetEncounterConfig(std::move(updated));
+                    }
                     if (stepInput.game.resetTarget.pressed ||
                         (previousPhase == BattlePhase::GameOver &&
                             stepInput.game.battleStart.pressed))
                         combatFeedback->StopBattleAudio();
                     const int previousBaseHitPoints = combatSession->GetBaseHitPoints();
+                    const int previousGeneratorHitPoints =
+                        combatSession->GetGeneratorHitPoints();
                     const int previousWaveIndex = combatSession->GetWaveIndex();
                     const BattleBoss* previousBoss = combatSession->GetBoss();
                     const int previousBossHitPoints = previousBoss
                         ? previousBoss->GetHitPoints() : -1;
                     combatSession->Update(static_cast<float>(FixedStepClock::kStepSeconds),
-                        stepInput.game, stepInput.mouseDeltaX, stepInput.mouseDeltaY);
+                        stepInput.game, stepInput.mouseDeltaX, stepInput.mouseDeltaY,
+                        battlePreview && options.battlePreview == BattlePreviewKind::Boss);
                     if (gameFlow && (gameFlow->IsBattlePhase() ||
                         combatSession->IsPractice())) {
                         cockpitPresentation.SetEmergency(
@@ -761,6 +872,11 @@ int Application::Run(const ApplicationOptions& options) {
                         combatSession->GetVisualEvents());
                     if (combatSession->GetBaseHitPoints() != previousBaseHitPoints) {
                         SDL_Log("Base hit: HP=%d", combatSession->GetBaseHitPoints());
+                    }
+                    if (combatSession->GetGeneratorHitPoints() !=
+                        previousGeneratorHitPoints) {
+                        SDL_Log("Generator hit: HP=%d",
+                            combatSession->GetGeneratorHitPoints());
                     }
                     if (combatSession->GetWaveIndex() != previousWaveIndex) {
                         SDL_Log("Wave %d/%d started", combatSession->GetWaveIndex() + 1,
@@ -778,8 +894,9 @@ int Application::Run(const ApplicationOptions& options) {
                             ? "Clear" : combatSession->GetPhase() == BattlePhase::GameOver
                             ? "GameOver" : combatSession->GetPhase() == BattlePhase::Countdown
                             ? "Countdown" : "Ready";
-                        SDL_Log("Battle %s: player HP=%d, base HP=%d, wave=%d/%d",
+                        SDL_Log("Battle %s: player HP=%d, generator HP=%d, base HP=%d, wave=%d/%d",
                             label, firstPersonGame->GetVitality().GetHitPoints(),
+                            combatSession->GetGeneratorHitPoints(),
                             combatSession->GetBaseHitPoints(),
                             combatSession->GetWaveIndex() + 1,
                             combatSession->GetWaveCount());
@@ -936,14 +1053,16 @@ int Application::Run(const ApplicationOptions& options) {
                     char title[256]{};
                     if (const BattleBoss* boss = combatSession->GetBoss()) {
                         std::snprintf(title, sizeof(title),
-                            "BiggerFISTs | %s | HP %d | Boss %d/%d | Base %d",
+                            "BiggerFISTs | %s | HP %d | Boss %d/%d | Generator %d | Base %d",
                             phase, firstPersonGame->GetVitality().GetHitPoints(),
                             boss->GetHitPoints(), boss->GetMaximumHitPoints(),
+                            combatSession->GetGeneratorHitPoints(),
                             combatSession->GetBaseHitPoints());
                     } else {
                         std::snprintf(title, sizeof(title),
-                            "BiggerFISTs | %s | HP %d | Base %d | Wave %d/%d | Enemy %u",
+                            "BiggerFISTs | %s | HP %d | Generator %d | Base %d | Wave %d/%d | Enemy %u",
                             phase, firstPersonGame->GetVitality().GetHitPoints(),
+                            combatSession->GetGeneratorHitPoints(),
                             combatSession->GetBaseHitPoints(),
                             combatSession->GetWaveIndex() + 1,
                             combatSession->GetWaveCount(),
@@ -954,13 +1073,14 @@ int Application::Run(const ApplicationOptions& options) {
             } else if (gameFlow && gameFlow->GetPhase() == FlowPhase::Tutorial) {
                 firstPersonView->SyncTutorial(*firstPersonGame, battleAssets,
                     tutorial->ShouldShowTargets());
+                firstPersonView->ApplyTutorialIntro(tutorialIntro);
             }
             if (gameFlow && (gameFlow->GetPhase() == FlowPhase::Tutorial ||
                     gameFlow->IsBattlePhase())) {
                 firstPersonView->SyncCockpit(*firstPersonGame, battleAssets,
                     !combatThirdPerson,
                     cockpitPresentation.GetActivation(),
-                    combatModelMode,
+                    cockpitHidden,
                     cockpitPresentation.GetMode() == CockpitMode::EmergencyReboot);
                 firstPersonView->SetCombatThirdPerson(*firstPersonGame,
                     combatThirdPerson);
@@ -986,14 +1106,16 @@ int Application::Run(const ApplicationOptions& options) {
                 scene, uiDrawList, damageVignetteDuration > 0.0f
                     ? damageVignettePeakAlpha * damageVignetteRemaining /
                         damageVignetteDuration : 0.0f,
-                uiOutputWidth, uiOutputHeight);
+                uiOutputWidth, uiOutputHeight,
+                tutorialEncounter ? &*tutorialEncounter : nullptr, radarMode,
+                gameFlow->GetPhase() == FlowPhase::Tutorial ? &tutorialIntro : nullptr);
         } else if (options.presentationPreview) {
             FlowScreenState previewState{};
             previewState.phase = FlowPhase::Tutorial;
             BuildFullGameUi(previewState, nullptr, nullptr,
                 *firstPersonGame, fullGameElapsed, cockpitPresentation,
                 false, scene, uiDrawList, 0.0f,
-                uiOutputWidth, uiOutputHeight);
+                uiOutputWidth, uiOutputHeight, nullptr, radarMode);
             const ModelInstance* cockpit = FindModelById(scene, "fullgame_cockpit");
             if (!cockpit || cockpit->renderLayer != ModelRenderLayer::FirstPerson) {
                 SDL_Log("Presentation preview is missing the first-person cockpit");
@@ -1003,6 +1125,15 @@ int Application::Run(const ApplicationOptions& options) {
         }
         if (battlePreview) {
             uiDrawList.Clear();
+            uiDrawList.SetTextShadowEnabled(true);
+            if (combatSession &&
+                combatSession->GetPhase() == BattlePhase::Playing &&
+                !firstPersonGame->IsSystemOffline()) {
+                DrawCombatRadar(uiDrawList, *firstPersonGame,
+                    &*combatSession, nullptr, scene.interpolationAlpha,
+                    radarMode);
+                DrawCombatReticle(uiDrawList);
+            }
             if (showHitboxes && combatSession) {
                 BuildBattleHitboxOverlay(*combatSession, scene, uiDrawList);
             }

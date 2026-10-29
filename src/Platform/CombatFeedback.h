@@ -52,7 +52,11 @@ public:
     void SetMusic(const std::string& name);
     const std::string& GetCurrentMusic() const { return currentMusic_; }
     bool IsMusicQueued(const std::string& name) const;
-    void PlayTutorialVoice(const std::string& name);
+    void PlayTutorialVoice(const std::string& name,
+        bool queueInitialSystemCheck = true);
+    void PlayTutorialRadioBeep();
+    void StopTutorialRadioBeep();
+    bool IsTutorialRadioBeepPlaying() const;
     void StopTutorialVoice();
     bool IsTutorialVoicePlaying() const;
     bool IsTutorialSystemVoicePlaying() const;

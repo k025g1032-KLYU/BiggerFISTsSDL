@@ -21,7 +21,8 @@ void AimAtBattle(CombatSession& session, FirstPersonGame& player,
     GameInput& input, float& mouseX, std::string& selectedId,
     bool& dodgeWasDown, int& attacks, int steps, int boxerWindupSteps) {
     const BattleBoss* boss = session.GetBoss();
-    if (session.GetPhase() != BattlePhase::Playing) return;
+    // The countdown can enter Playing during this update, so queue movement
+    // before selecting a target for the current simulation tick.
     if (boss || session.GetWaveCount() > 0) {
         input.moveX = (steps / 120) % 2 == 0 ? 1.0f : -1.0f;
         bool threat = false;
@@ -195,7 +196,7 @@ int main(int argc, char** argv) {
                 // The simple controller targets the Boss and does not
                 // intercept crystals; Base failure is covered separately.
                 if (phase == FlowPhase::Boss)
-                    replayCombat.enemy.baseHitPoints = 20;
+                    replayCombat.enemy.generatorHitPoints = 20;
                 battle.emplace(kind, player,
                     phase == FlowPhase::Day1 ? day1 : phase == FlowPhase::Day2
                     ? day2 : EncounterConfig{}, replayCombat);

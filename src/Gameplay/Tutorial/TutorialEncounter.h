@@ -25,6 +25,12 @@ public:
     std::optional<TutorialProjectileImpact> ConsumeProjectileImpact();
 
     bool HasTrainingMissile() const { return missileActive_; }
+    int GetGeneratorMaximumHitPoints() const {
+        return config_.enemy.generatorHitPoints;
+    }
+    int GetBaseMaximumHitPoints() const {
+        return config_.enemy.baseHitPoints;
+    }
     static constexpr float kTargetRespawnDelay = 0.8f;
     static constexpr float kDefenseInitialDelay = 1.0f;
     static constexpr float kDefenseRespawnDelay = 1.2f;

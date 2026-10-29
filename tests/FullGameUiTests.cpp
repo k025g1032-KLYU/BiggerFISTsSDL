@@ -1,9 +1,12 @@
 #include "Rendering/FullGameUi.h"
+#include "Rendering/CombatRadar.h"
 
 #include "Data/GameConfig.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
 #include "Gameplay/Combat/CombatSession.h"
 #include "Gameplay/Tutorial/TutorialSession.h"
+#include "Gameplay/Tutorial/TutorialIntroPresentation.h"
+#include "Gameplay/Tutorial/TutorialEncounter.h"
 #include "Game/FirstPersonGame.h"
 #include "Rendering/UiRenderer.h"
 #include "Rendering/UiLayout.h"
@@ -21,6 +24,10 @@ bool Check(bool condition, const char* name) {
 }
 
 bool Near(float a, float b) { return std::abs(a - b) < 0.001f; }
+
+float CenteredTextX(std::string_view text, float scale = 1.2f) {
+    return 640.0f - static_cast<float>(text.size()) * 9.0f * scale * 0.5f;
+}
 
 int FindText(const UiDrawList& list, std::string_view text, float x, float y,
     float scale = 1.0f) {
@@ -59,6 +66,85 @@ int FindRectangle(const UiDrawList& list, float x, float y, float width,
     return -1;
 }
 
+int FindRadarRay(const UiDrawList& list, UiColor color) {
+    const auto& commands = list.GetCommands();
+    for (std::size_t index = 0; index < commands.size(); ++index) {
+        const UiCommand& command = commands[index];
+        if (command.image == "white1x1.png" &&
+            command.width > 0.0f && Near(command.height, 1.5f) &&
+            Near(command.color.r, color.r) &&
+            Near(command.color.g, color.g) &&
+            Near(command.color.b, color.b) &&
+            Near(command.color.a, color.a))
+            return static_cast<int>(index);
+    }
+    return -1;
+}
+
+bool RadarRayCovers(const UiDrawList& list, UiColor color,
+    const RadarPoint& point) {
+    if (!point.visible) return false;
+    for (const UiCommand& command : list.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            !Near(command.height, 1.5f) ||
+            !Near(command.color.r, color.r) ||
+            !Near(command.color.g, color.g) ||
+            !Near(command.color.b, color.b) ||
+            !Near(command.color.a, color.a)) continue;
+        const float centerX = command.x + command.width * 0.5f;
+        const float centerY = command.y + command.height * 0.5f;
+        const float offsetX = point.x - centerX;
+        const float offsetY = point.y - centerY;
+        const float along = offsetX * std::cos(command.rotationRadians) +
+            offsetY * std::sin(command.rotationRadians);
+        const float across = -offsetX * std::sin(command.rotationRadians) +
+            offsetY * std::cos(command.rotationRadians);
+        if (std::abs(along) <= command.width * 0.5f + 0.15f &&
+            std::abs(across) <= 0.85f) return true;
+    }
+    return false;
+}
+
+bool HasAimOutline(const UiDrawList& list, const RadarPoint& point,
+    float size, UiColor color) {
+    const int top = FindRectangle(list, point.x - size * 0.5f,
+        point.y - size * 0.5f, size, 1.0f, color.a);
+    if (top < 0) return false;
+    const UiColor actual = list.GetCommands()[top].color;
+    return Near(actual.r, color.r) && Near(actual.g, color.g) &&
+        Near(actual.b, color.b);
+}
+
+int CountRingSegments(const UiDrawList& list, float centerX,
+    float centerY, float radius, UiPlacement placement) {
+    int count = 0;
+    for (const UiCommand& command : list.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            command.placement != placement ||
+            !Near(command.height, 1.0f) ||
+            !Near(command.color.a, 0.25f)) continue;
+        const float distance = std::hypot(
+            command.x + command.width * 0.5f - centerX,
+            command.y + command.height * 0.5f - centerY);
+        if (std::abs(distance - radius) < 0.01f) ++count;
+    }
+    return count;
+}
+
+bool HasRightRadar(const UiDrawList& list) {
+    return CountRingSegments(list, 1165.0f, 540.0f,
+        75.0f, UiPlacement::RightEdge) == 48;
+}
+
+bool DefenseCellIs(const UiDrawList& list, int index, UiColor color) {
+    const int command = FindRectangle(list, 499.0f + index * 19.0f,
+        68.0f, 16.0f, 10.0f);
+    if (command < 0) return false;
+    const UiColor actual = list.GetCommands()[command].color;
+    return Near(actual.r, color.r) && Near(actual.g, color.g) &&
+        Near(actual.b, color.b) && Near(actual.a, color.a);
+}
+
 int CountLockBars(const UiDrawList& list, float red) {
     int count = 0;
     for (const UiCommand& command : list.GetCommands()) {
@@ -77,6 +163,562 @@ void WaitTutorial(TutorialSession& tutorial, TutorialObservation& observation) {
 
 int main() {
     bool pass = true;
+    const Vector3 radarOrigin{0.0f, 0.0f, 0.0f};
+    const RadarPoint front = ProjectRadarContact(radarOrigin, 0.0f,
+        {0.0f, 0.0f, 20.0f});
+    const RadarPoint right = ProjectRadarContact(radarOrigin, 0.0f,
+        {20.0f, 0.0f, 0.0f});
+    const RadarPoint back = ProjectRadarContact(radarOrigin, 0.0f,
+        {0.0f, 0.0f, -20.0f});
+    const RadarPoint left = ProjectRadarContact(radarOrigin, 0.0f,
+        {-20.0f, 0.0f, 0.0f});
+    pass &= Check(front.visible && Near(front.x, 1165.0f) &&
+        Near(front.y, 502.5f) && right.visible && Near(right.x, 1202.5f) &&
+        Near(right.y, 540.0f) && back.visible &&
+        Near(back.y, 577.5f) && left.visible && Near(left.x, 1127.5f),
+        "Radar maps cardinal directions relative to body forward");
+    constexpr float halfTurn = 3.14159265f;
+    const RadarPoint turned = ProjectRadarContact(radarOrigin, halfTurn,
+        {0.0f, 0.0f, -20.0f});
+    const RadarPoint coincident = ProjectRadarContact(radarOrigin, 0.0f,
+        {0.0f, 0.0f, 0.0f});
+    const RadarPoint near = ProjectRadarContact(radarOrigin, 0.0f,
+        {0.0f, 0.0f, 1.0f});
+    const RadarPoint edge = ProjectRadarContact(radarOrigin, 0.0f,
+        {0.0f, 0.0f, 40.0f});
+    const RadarPoint beyond = ProjectRadarContact(radarOrigin, 0.0f,
+        {0.0f, 0.0f, 40.01f});
+    pass &= Check(turned.visible && Near(turned.y, 502.5f) &&
+        coincident.visible && Near(coincident.x, 1165.0f) &&
+        Near(coincident.y, 540.0f) && near.visible &&
+        Near(near.y, 538.125f) && edge.visible &&
+        Near(edge.y, 465.0f) && !beyond.visible,
+        "Radar maps 0 to 40 units from the center to the enlarged outer ring");
+    const RadarPoint directionFront = ProjectDirectionRingContact(
+        radarOrigin, 0.0f, {0.0f, 0.0f, 20.0f});
+    const RadarPoint directionRight = ProjectDirectionRingContact(
+        radarOrigin, 0.0f, {20.0f, 0.0f, 0.0f});
+    const RadarPoint directionBack = ProjectDirectionRingContact(
+        radarOrigin, 0.0f, {0.0f, 0.0f, -20.0f});
+    const RadarPoint directionLeft = ProjectDirectionRingContact(
+        radarOrigin, 0.0f, {-20.0f, 0.0f, 0.0f});
+    const RadarPoint directionFar = ProjectDirectionRingContact(
+        radarOrigin, 0.0f, {0.0f, 0.0f, 200.0f});
+    const RadarPoint directionTurned = ProjectDirectionRingContact(
+        radarOrigin, halfTurn * 0.5f, {20.0f, 0.0f, 0.0f});
+    const RadarPoint directionCoincident = ProjectDirectionRingContact(
+        radarOrigin, 0.0f, radarOrigin);
+    pass &= Check(directionFront.visible && Near(directionFront.x, 640.0f) &&
+        Near(directionFront.y, 300.0f) && directionRight.visible &&
+        Near(directionRight.x, 700.0f) && Near(directionRight.y, 360.0f) &&
+        directionBack.visible && Near(directionBack.y, 420.0f) &&
+        directionLeft.visible && Near(directionLeft.x, 580.0f) &&
+        directionFar.visible && Near(directionFar.y, 300.0f) &&
+        directionTurned.visible && Near(directionTurned.y, 300.0f) &&
+        !directionCoincident.visible,
+        "Direction ring uses camera yaw and a fixed radius without a range limit");
+    UiDrawList directionList;
+    DrawCombatDirectionRingContacts(directionList, radarOrigin, 0.0f,
+        {{"enemy", RadarContactKind::Enemy, {0, 0, 20}, {0, 0, 20}},
+         {"boss", RadarContactKind::Boss, {100, 0, 0}, {100, 0, 0}},
+         {"projectile", RadarContactKind::Projectile,
+             {0, 0, -20}, {0, 0, -20}},
+         {"target", RadarContactKind::Target, {-20, 0, 0}, {-20, 0, 0}},
+         {"overlap", RadarContactKind::Projectile,
+             {0, 0, 40}, {0, 0, 40}},
+         {"enemy", RadarContactKind::Enemy, {0, 0, 20}, {0, 0, 20}},
+         {"coincident", RadarContactKind::Target, {}, {}}}, 1.0f);
+    int directionMarkers = 0;
+    int frontMarkers = 0;
+    bool enemyTint = false, bossTint = false;
+    bool projectileTint = false, targetTint = false;
+    for (const UiCommand& command : directionList.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            !Near(command.width, 7.0f) || !Near(command.height, 7.0f) ||
+            !Near(command.color.a, 0.70f)) continue;
+        ++directionMarkers;
+        if (Near(command.x, 636.5f) && Near(command.y, 296.5f))
+            ++frontMarkers;
+        enemyTint |= command.color.r < 0.1f;
+        bossTint |= command.color.r > 0.4f && command.color.r < 0.5f;
+        projectileTint |= command.color.r > 0.9f && command.color.g < 0.2f;
+        targetTint |= command.color.g > 0.8f && command.color.b > 0.8f;
+    }
+    pass &= Check(CountRingSegments(directionList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48 &&
+        directionMarkers == 5 && frontMarkers == 2 &&
+        enemyTint && bossTint && projectileTint && targetTint &&
+        FindRectangle(directionList, 695.5f, 355.5f, 9, 9, 0.55f) >= 0 &&
+        FindRectangle(directionList, 635.5f, 295.5f, 9, 9, 0.55f) >= 0,
+        "Direction ring uses translucent type colors, outlines and ID deduplication");
+    UiDrawList directionInterpolation;
+    const RadarContact directionMoving{"moving", RadarContactKind::Target,
+        {0.0f, 0.0f, 20.0f}, {20.0f, 0.0f, 0.0f}};
+    DrawCombatDirectionRingContacts(directionInterpolation, radarOrigin,
+        0.0f, {directionMoving}, 0.5f);
+    const RadarPoint directionMiddle = ProjectDirectionRingContact(
+        radarOrigin, 0.0f, {10.0f, 0.0f, 10.0f});
+    pass &= Check(FindRectangle(directionInterpolation,
+            directionMiddle.x - 3.5f, directionMiddle.y - 3.5f,
+            7.0f, 7.0f, 0.70f) >= 0,
+        "Direction ring interpolates target display positions");
+    FirstPersonGame lookPlayer(GameConfig{}, {0.0f, 2.0f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    lookPlayer.SpawnTarget({"target_look", {0.0f, 2.0f, 20.0f}});
+    lookPlayer.UpdateLookOnly(120.0f, 0.0f);
+    UiDrawList lookList;
+    DrawCombatRadar(lookList, lookPlayer, nullptr, nullptr, 1.0f);
+    const RadarPoint lookDirection = ProjectDirectionRingContact(
+        lookPlayer.GetPlayer().GetPosition(),
+        lookPlayer.GetCamera().GetYaw(), {0.0f, 2.0f, 20.0f});
+    pass &= Check(std::abs(lookPlayer.GetCamera().GetYaw() -
+            lookPlayer.GetPlayer().GetBodyYaw()) > 0.1f &&
+        FindRectangle(lookList, lookDirection.x - 3.5f,
+            lookDirection.y - 3.5f, 7.0f, 7.0f, 0.70f) >= 0 &&
+        FindRectangle(lookList, 1161.5f, 499.0f,
+            7.0f, 7.0f) >= 0,
+        "Direction ring follows camera yaw while the right radar uses body yaw");
+    lookPlayer.RemoveTarget("target_look");
+    lookList.Clear();
+    DrawCombatRadar(lookList, lookPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(FindRectangle(lookList, lookDirection.x - 3.5f,
+            lookDirection.y - 3.5f, 7.0f, 7.0f, 0.70f) < 0,
+        "Removed targets disappear from the direction ring");
+    pass &= Check(NextRadarDisplayMode(RadarDisplayMode::CenterOnly) ==
+            RadarDisplayMode::CornerOnly &&
+        NextRadarDisplayMode(RadarDisplayMode::CornerOnly) ==
+            RadarDisplayMode::Both &&
+        NextRadarDisplayMode(RadarDisplayMode::Both) ==
+            RadarDisplayMode::None &&
+        NextRadarDisplayMode(RadarDisplayMode::None) ==
+            RadarDisplayMode::CenterOnly,
+        "Radar modes cycle from the default center-only state");
+    for (const RadarDisplayMode mode : {RadarDisplayMode::None,
+            RadarDisplayMode::CenterOnly, RadarDisplayMode::CornerOnly,
+            RadarDisplayMode::Both}) {
+        lookList.Clear();
+        DrawCombatRadar(lookList, lookPlayer, nullptr, nullptr, 1.0f, mode);
+        const bool corner = HasRightRadar(lookList);
+        const bool center = CountRingSegments(lookList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48;
+        pass &= Check(corner == (mode == RadarDisplayMode::CornerOnly ||
+                mode == RadarDisplayMode::Both) &&
+            center == (mode == RadarDisplayMode::CenterOnly ||
+                mode == RadarDisplayMode::Both),
+            "Each radar mode draws only the requested display");
+    }
+    for (const auto [width, height] : {
+            std::pair{1280.0f, 720.0f}, std::pair{1600.0f, 900.0f},
+            std::pair{2560.0f, 1080.0f}}) {
+        const UiLayout layout(width, height);
+        const int topMarker = FindRectangle(directionList,
+            636.5f, 296.5f, 7.0f, 7.0f, 0.70f);
+        if (topMarker < 0) { pass = false; continue; }
+        const UiBounds bounds = layout.Map(
+            directionList.GetCommands()[topMarker]);
+        pass &= Check(Near(bounds.left + bounds.width * 0.5f,
+                width * 0.5f) &&
+            Near(bounds.top + bounds.height * 0.5f,
+                height * 0.5f - 60.0f * layout.safeScale),
+            "Direction ring stays centered at each tested output size");
+    }
+    UiDrawList radarList;
+    radarList.SetTextShadowEnabled(true);
+    DrawCombatRadarContacts(radarList, radarOrigin, 0.0f,
+        {{"enemy", RadarContactKind::Enemy, {0, 0, 20}, {0, 0, 20}},
+         {"boss", RadarContactKind::Boss, {20, 0, 0}, {20, 0, 0}},
+         {"projectile", RadarContactKind::Projectile, {0, 0, -20}, {0, 0, -20}},
+         {"target", RadarContactKind::Target, {-20, 0, 0}, {-20, 0, 0}},
+         {"enemy", RadarContactKind::Enemy, {0, 0, 20}, {0, 0, 20}}}, 1.0f);
+    const int enemyMarker = FindRectangle(radarList, 1161.5f, 499.0f, 7, 7);
+    const int bossMarker = FindRectangle(radarList, 1199.0f, 536.5f, 7, 7);
+    const int projectileMarker = FindRectangle(radarList, 1161.5f, 574.0f, 7, 7);
+    const int targetMarker = FindRectangle(radarList, 1124.0f, 536.5f, 7, 7);
+    const int radarCross = FindRectangle(radarList,
+        1164.25f, 535.5f, 1.5f, 9.0f);
+    UiDrawList reticleList;
+    DrawCombatReticle(reticleList);
+    const int verticalCross = FindRectangle(reticleList,
+        638.5f, 351.0f, 3, 18);
+    int markerCount = 0;
+    int outerRingSegments = 0;
+    for (const UiCommand& command : radarList.GetCommands())
+        if (command.image == "white1x1.png" && Near(command.width, 7.0f) &&
+            Near(command.height, 7.0f)) ++markerCount;
+    for (const UiCommand& command : radarList.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            !Near(command.height, 1.0f) ||
+            !Near(command.color.a, 0.25f)) continue;
+        const float radius = std::hypot(command.x + command.width * 0.5f -
+            1165.0f, command.y + command.height * 0.5f - 540.0f);
+        if (std::abs(radius - 75.0f) < 0.01f) ++outerRingSegments;
+    }
+    pass &= Check(verticalCross >= 0 && radarCross >= 0 &&
+        FindRectangle(radarList, 1160.5f, 539.25f, 9, 1.5f) >= 0 &&
+        FindRectangle(radarList, 638.5f, 351.0f, 3, 18) < 0 &&
+        FindRectangle(reticleList, 631.0f, 358.5f, 18, 3) >= 0 &&
+        FindText(radarList, "FWD", 1151.5f, 440.0f) >= 0 &&
+        FindText(radarList, "FWD", 1152.5f, 441.0f) >= 0 &&
+        markerCount == 4 && outerRingSegments == 48 &&
+        CountRingSegments(radarList, 1165.0f, 540.0f,
+            23.0f, UiPlacement::RightEdge) == 0 &&
+        enemyMarker >= 0 && bossMarker >= 0 &&
+        projectileMarker >= 0 && targetMarker >= 0 &&
+        Near(radarList.GetCommands()[0].color.a, 0.25f) &&
+        radarList.GetCommands()[0].placement == UiPlacement::RightEdge &&
+        radarList.GetCommands()[enemyMarker].placement == UiPlacement::RightEdge &&
+        reticleList.GetCommands()[verticalCross].placement == UiPlacement::Safe &&
+        radarList.GetCommands()[enemyMarker].color.r < 0.1f &&
+        radarList.GetCommands()[bossMarker].color.r < 0.5f &&
+        radarList.GetCommands()[projectileMarker].color.r > 0.9f &&
+        radarList.GetCommands()[targetMarker].color.g > 0.8f,
+        "Right-edge radar has one enlarged ring and a center cross; the reticle is separate");
+    const int forwardShadow = FindText(radarList, "FWD", 1152.5f, 441.0f);
+    const int forwardText = FindText(radarList, "FWD", 1151.5f, 440.0f);
+    pass &= Check(forwardShadow >= 0 && forwardText == forwardShadow + 3 &&
+        Near(radarList.GetCommands()[forwardShadow].color.a, 0.75f * 0.78f) &&
+        Near(radarList.GetCommands()[forwardText].color.a, 0.75f),
+        "FWD receives one shared HUD shadow, not a duplicated label");
+    if (enemyMarker >= 0 && verticalCross >= 0) for (const auto [width, height] : {
+            std::pair{1280.0f, 720.0f}, std::pair{1600.0f, 900.0f},
+            std::pair{1600.0f, 1000.0f}, std::pair{2560.0f, 1080.0f}}) {
+        const UiLayout layout(width, height);
+        const UiBounds marker = layout.Map(radarList.GetCommands()[enemyMarker]);
+        const UiBounds cross = layout.Map(reticleList.GetCommands()[verticalCross]);
+        const float radarCenterX = marker.left + marker.width * 0.5f;
+        const float crossCenterX = cross.left + cross.width * 0.5f;
+        const float crossCenterY = cross.top + cross.height * 0.5f;
+        pass &= Check(Near(width - (radarCenterX + 75.0f * layout.safeScale),
+                40.0f * layout.safeScale) &&
+            Near(crossCenterX, width * 0.5f) &&
+            Near(crossCenterY, height * 0.5f) &&
+            (540.0f + 75.0f) * layout.safeScale +
+                layout.safeOffsetY <
+                690.0f * layout.safeScale + layout.safeOffsetY,
+            "Radar stays near the right edge and clear of the tutorial prompt");
+    }
+    FirstPersonGame radarPlayer(GameConfig{}, {0.0f, 2.0f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    radarPlayer.SpawnTarget({"target_radar", {0.0f, 0.0f, 10.0f}});
+    pass &= Check(CollectRadarContacts(radarPlayer, nullptr, nullptr).size() == 1,
+        "Radar includes visible training targets");
+    radarPlayer.RemoveTarget("target_radar");
+    pass &= Check(CollectRadarContacts(radarPlayer, nullptr, nullptr).empty(),
+        "Radar removes targets with the gameplay target ID");
+    TutorialSession radarTutorial;
+    radarPlayer.SpawnTarget({"target_hidden", {0.0f, 0.0f, 10.0f}});
+    pass &= Check(CollectRadarContacts(radarPlayer, nullptr,
+            &radarTutorial).empty(),
+        "Radar omits tutorial targets before their combat steps");
+    radarPlayer.SpawnTarget({"target_training_missile", {0.0f, 0.0f, 12.0f},
+        1, {}, false, 0.45f, 1.0f, TargetDisplayKind::Projectile});
+    const auto defenseContacts = CollectRadarContacts(radarPlayer, nullptr,
+        &radarTutorial);
+    pass &= Check(defenseContacts.size() == 1 &&
+        defenseContacts[0].kind == RadarContactKind::Projectile,
+        "Radar classifies the visible training missile as a projectile");
+    UiDrawList interpolated;
+    const RadarContact moving{"moving", RadarContactKind::Projectile,
+        {0.0f, 0.0f, 20.0f}, {20.0f, 0.0f, 0.0f}};
+    DrawCombatRadarContacts(interpolated, radarOrigin, 0.0f, {moving}, 0.0f);
+    const bool atPrevious = FindRectangle(interpolated,
+        1161.5f, 499.0f, 7.0f, 7.0f) >= 0;
+    DrawCombatRadarContacts(interpolated, radarOrigin, 0.0f, {moving}, 0.5f);
+    const RadarPoint middlePoint = ProjectRadarContact(radarOrigin, 0.0f,
+        {10.0f, 0.0f, 10.0f});
+    const bool atMiddle = FindRectangle(interpolated,
+        middlePoint.x - 3.5f, middlePoint.y - 3.5f,
+        7.0f, 7.0f) >= 0;
+    DrawCombatRadarContacts(interpolated, radarOrigin, 0.0f, {moving}, 1.0f);
+    pass &= Check(atPrevious && atMiddle &&
+        FindRectangle(interpolated, 1199.0f, 536.5f, 7.0f, 7.0f) >= 0,
+        "Radar interpolates display positions without changing simulation data");
+    FirstPersonGame rayPlayer(GameConfig{}, {0.0f, 2.0f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    UiDrawList rays;
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    const int leftRay = FindRadarRay(rays, {0.20f, 0.85f, 1.0f, 0.58f});
+    const int rightRay = FindRadarRay(rays, {1.0f, 0.55f, 0.12f, 0.58f});
+    pass &= Check(leftRay >= 0 && rightRay >= 0 &&
+        rays.GetCommands()[leftRay].placement == UiPlacement::RightEdge &&
+        rays.GetCommands()[rightRay].placement == UiPlacement::RightEdge,
+        "Both available arms show their Rocket flight paths");
+    const Vector3 rayPosition = rayPlayer.GetPlayer().GetPosition();
+    const RocketAimTrajectory leftAim = rayPlayer.GetLeftArm().GetRocketAimTrajectory(
+        rayPosition, rayPlayer.GetPlayer().GetBodyYaw());
+    const RocketAimTrajectory rightAim = rayPlayer.GetRightArm().GetRocketAimTrajectory(
+        rayPosition, rayPlayer.GetPlayer().GetBodyYaw());
+    const auto atDistance = [](const RocketAimTrajectory& aim, float distance) {
+        return Vector3{aim.start.x + aim.direction.x * distance,
+            aim.start.y + aim.direction.y * distance,
+            aim.start.z + aim.direction.z * distance};
+    };
+    const RadarPoint leftStart = ProjectRadarContact(rayPosition, 0.0f,
+        leftAim.start);
+    const RadarPoint leftMiddle = ProjectRadarContact(rayPosition, 0.0f,
+        atDistance(leftAim, 10.0f));
+    const RadarPoint rightStart = ProjectRadarContact(rayPosition, 0.0f,
+        rightAim.start);
+    const RadarPoint rightMiddle = ProjectRadarContact(rayPosition, 0.0f,
+        atDistance(rightAim, 10.0f));
+    pass &= Check(leftStart.visible && rightStart.visible &&
+        std::abs(leftStart.x - rightStart.x) > 3.0f &&
+        RadarRayCovers(rays, {0.20f, 0.85f, 1.0f, 0.58f}, leftStart) &&
+        RadarRayCovers(rays, {0.20f, 0.85f, 1.0f, 0.58f}, leftMiddle) &&
+        RadarRayCovers(rays, {1.0f, 0.55f, 0.12f, 0.58f}, rightStart) &&
+        RadarRayCovers(rays, {1.0f, 0.55f, 0.12f, 0.58f}, rightMiddle),
+        "Each radar line follows its world-space Rocket trajectory");
+    bool raysStayInsideRadar = true;
+    for (const UiCommand& command : rays.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            !Near(command.height, 1.5f) ||
+            !Near(command.color.a, 0.58f)) continue;
+        const float middleX = command.x + command.width * 0.5f;
+        const float middleY = command.y + command.height * 0.5f;
+        const float halfX = std::cos(command.rotationRadians) *
+            command.width * 0.5f;
+        const float halfY = std::sin(command.rotationRadians) *
+            command.width * 0.5f;
+        raysStayInsideRadar &= std::hypot(middleX - halfX - 1165.0f,
+            middleY - halfY - 540.0f) <= 75.01f &&
+            std::hypot(middleX + halfX - 1165.0f,
+                middleY + halfY - 540.0f) <= 75.01f;
+    }
+    pass &= Check(raysStayInsideRadar,
+        "Rocket flight path segments stop at the radar's 40-unit boundary");
+    const Vector3 lineTargetPosition = atDistance(leftAim, 10.0f);
+    const RadarPoint lineTargetPoint = ProjectRadarContact(rayPosition, 0.0f,
+        lineTargetPosition);
+    rayPlayer.SpawnTarget({"target_on_left_line", lineTargetPosition});
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    const int coveredMarker = FindRectangle(rays,
+        lineTargetPoint.x - 3.5f, lineTargetPoint.y - 3.5f,
+        7.0f, 7.0f);
+    const int coveredRay = FindRadarRay(rays,
+        {0.20f, 0.85f, 1.0f, 0.58f});
+    pass &= Check(lineTargetPoint.visible &&
+        coveredRay >= 0 && coveredMarker > coveredRay &&
+        RadarRayCovers(rays, {0.20f, 0.85f, 1.0f, 0.58f}, lineTargetPoint) &&
+        HasAimOutline(rays, lineTargetPoint, 13.0f,
+            {0.20f, 0.85f, 1.0f, 0.95f}) &&
+        !HasAimOutline(rays, lineTargetPoint, 17.0f,
+            {1.0f, 0.55f, 0.12f, 0.95f}),
+        "A target on the left flight path gets only a left aim outline");
+    rayPlayer.RemoveTarget("target_on_left_line");
+    const Vector3 highTargetPosition{lineTargetPosition.x,
+        lineTargetPosition.y + 5.0f, lineTargetPosition.z};
+    rayPlayer.SpawnTarget({"target_above_left_line", highTargetPosition});
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(!HasAimOutline(rays, lineTargetPoint, 13.0f,
+            {0.20f, 0.85f, 1.0f, 0.95f}),
+        "A target above the Rocket hitbox is not marked as hittable");
+    rayPlayer.RemoveTarget("target_above_left_line");
+    const Vector3 offPathPosition{lineTargetPosition.x - 4.0f,
+        lineTargetPosition.y, lineTargetPosition.z};
+    const RadarPoint offPathPoint = ProjectRadarContact(rayPosition, 0.0f,
+        offPathPosition);
+    rayPlayer.SpawnTarget({"target_off_path", offPathPosition});
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(!HasAimOutline(rays, offPathPoint, 13.0f,
+            {0.20f, 0.85f, 1.0f, 0.95f}) &&
+        !HasAimOutline(rays, offPathPoint, 17.0f,
+            {1.0f, 0.55f, 0.12f, 0.95f}),
+        "Targets outside both Rocket hitboxes have no aim outline");
+    rayPlayer.RemoveTarget("target_off_path");
+    const Vector3 middleTargetPosition{
+        (leftAim.start.x + rightAim.start.x) * 0.5f,
+        leftAim.start.y, atDistance(leftAim, 10.0f).z};
+    const RadarPoint bothPoint = ProjectRadarContact(rayPosition, 0.0f,
+        middleTargetPosition);
+    rayPlayer.SpawnTarget({"target_for_both", middleTargetPosition, 1,
+        middleTargetPosition, false, 2.0f});
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(HasAimOutline(rays, bothPoint, 13.0f,
+            {0.20f, 0.85f, 1.0f, 0.95f}) &&
+        HasAimOutline(rays, bothPoint, 17.0f,
+            {1.0f, 0.55f, 0.12f, 0.95f}),
+        "A wide target in both hitboxes gets both arm outlines");
+    rayPlayer.RemoveTarget("target_for_both");
+    GameInput chargeLeftPunch{};
+    chargeLeftPunch.leftPunchKeyDown = true;
+    rayPlayer.Update(1.0 / 60.0, chargeLeftPunch, 0.0f, 0.0f);
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(FindRadarRay(rays, {0.20f, 0.85f, 1.0f, 0.58f}) < 0 &&
+        FindRadarRay(rays, {1.0f, 0.55f, 0.12f, 0.58f}) >= 0,
+        "Punch charging hides only that arm's Rocket path");
+    rayPlayer.ResetCombatState();
+    GameInput chargeLeftRocket{};
+    chargeLeftRocket.leftMouseDown = true;
+    rayPlayer.Update(1.0 / 60.0, chargeLeftRocket, 0.0f, 0.0f);
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(FindRadarRay(rays, {0.20f, 0.85f, 1.0f, 0.58f}) >= 0,
+        "Rocket charging retains that arm's predicted path");
+    for (int tick = 0; tick < 40; ++tick)
+        rayPlayer.Update(1.0 / 60.0, chargeLeftRocket, 0.0f, 0.0f);
+    rayPlayer.Update(1.0 / 60.0, {}, 0.0f, 0.0f);
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(rayPlayer.GetLeftArm().IsFistAway() &&
+        FindRadarRay(rays, {0.20f, 0.85f, 1.0f, 0.58f}) < 0 &&
+        FindRadarRay(rays, {1.0f, 0.55f, 0.12f, 0.58f}) >= 0,
+        "A launched fist hides its own path while the other arm remains available");
+    rayPlayer.ResetCombatState();
+    rays.Clear();
+    DrawCombatRadar(rays, rayPlayer, nullptr, nullptr, 1.0f);
+    pass &= Check(FindRadarRay(rays, {0.20f, 0.85f, 1.0f, 0.58f}) >= 0,
+        "Reset restores both Rocket paths");
+    FlowScreenState radarFlow;
+    ModelScene radarScene;
+    CockpitPresentation radarCockpit;
+    radarFlow.phase = FlowPhase::Tutorial;
+    radarFlow.presentation = FlowPresentation::Normal;
+    BuildFullGameUi(radarFlow, &radarTutorial, nullptr, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(FindRectangle(radarList, 638.5f, 351.0f, 3, 18) >= 0,
+        "Tutorial gameplay displays the HUD reticle");
+    pass &= Check(!HasRightRadar(radarList),
+        "Radar waits for the tutorial lock-on HUD while the reticle stays visible");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
+        "Direction ring waits for the same tutorial lock-on HUD");
+    radarFlow.presentation = FlowPresentation::Opening;
+    BuildFullGameUi(radarFlow, &radarTutorial, nullptr, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(FindRectangle(radarList, 638.5f, 351.0f, 3, 18) < 0,
+        "Opening curtain hides the HUD reticle");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
+        "Opening curtain hides the direction ring");
+    radarFlow.phase = FlowPhase::Title;
+    radarFlow.presentation = FlowPresentation::Normal;
+    BuildFullGameUi(radarFlow, nullptr, nullptr, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(FindRectangle(radarList, 638.5f, 351.0f, 3, 18) < 0,
+        "Title screen hides the HUD reticle");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
+        "Title screen hides the direction ring");
+    radarFlow.phase = FlowPhase::Day1;
+    CombatSession readyRadar(BattlePreviewKind::Day1, radarPlayer);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(HasRightRadar(radarList) &&
+        FindRectangle(radarList, 638.5f, 351.0f, 3, 18) < 0,
+        "Ready shows the lock-on radar while the center reticle keeps its timing");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48,
+        "Ready shows the direction ring with the lock-on radar");
+    readyRadar.Start();
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(readyRadar.GetPhase() == BattlePhase::Countdown &&
+        HasRightRadar(radarList) &&
+        FindRectangle(radarList, 638.5f, 351.0f, 3, 18) < 0,
+        "Countdown keeps the lock-on radar but not the early reticle");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48,
+        "Countdown keeps the direction ring");
+    readyRadar.Start(true);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(readyRadar.GetPhase() == BattlePhase::Playing &&
+        HasRightRadar(radarList) &&
+        FindRectangle(radarList, 638.5f, 351.0f, 3, 18) >= 0,
+        "Playing shows both radar and center reticle");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48,
+        "Playing shows the direction ring around the reticle");
+    radarCockpit.SetEmergency(true, 3.0f);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(FindText(radarList, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0 &&
+        FindText(radarList, "F4: SKIP PHASE", 1040, 18) < 0 &&
+        !HasRightRadar(radarList) &&
+        CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
+        "Emergency shutdown hides the entire gameplay HUD");
+    radarCockpit.SetEmergency(false, 0.0f);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(FindText(radarList, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
+        HasRightRadar(radarList),
+        "Completing the reboot restores the gameplay HUD");
+    radarCockpit.Start(CockpitMode::FullStartup);
+    radarCockpit.Update(1.9f);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(!HasRightRadar(radarList),
+        "Full startup delays radar until the target HUD check");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
+        "Full startup delays the direction ring with the target HUD");
+    radarCockpit.Update(0.4f);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(HasRightRadar(radarList),
+        "Full startup enables radar with the target HUD check");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48,
+        "Full startup enables the direction ring with the target HUD");
+    radarCockpit.Start(CockpitMode::QuickStartup);
+    radarCockpit.Update(0.2f);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    const bool quickBeforeTarget = !HasRightRadar(radarList);
+    radarCockpit.Update(0.2f);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(quickBeforeTarget && HasRightRadar(radarList),
+        "Quick startup activates radar with its target HUD check");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48,
+        "Quick startup activates the direction ring with its target HUD check");
+    radarCockpit.Start(CockpitMode::BossStartup);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(HasRightRadar(radarList),
+        "Boss startup activates radar with its first target HUD check");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48,
+        "Boss startup activates the direction ring with its target HUD check");
+    radarCockpit.Reset();
+    for (int hit = 0; hit < 20 &&
+            !radarPlayer.GetVitality().IsDefeated(); ++hit)
+        radarPlayer.ReceivePlayerHit(PlayerHitType::NeedleFinisher);
+    readyRadar.Update(1.0f / 60.0f, {}, 0.0f, 0.0f);
+    BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(readyRadar.GetPhase() == BattlePhase::GameOver &&
+        !HasRightRadar(radarList) &&
+        FindRectangle(radarList, 638.5f, 351.0f, 3, 18) < 0,
+        "Game Over hides radar and reticle");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
+        "Game Over hides the direction ring");
+    FirstPersonGame clearPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession clearRadar(BattlePreviewKind::MissileUnit, clearPlayer);
+    clearRadar.Start(true);
+    for (int tick = 0; tick < 1000 &&
+            clearRadar.GetPhase() == BattlePhase::Playing; ++tick) {
+        clearRadar.Update(1.0f / 60.0f, {}, 0.0f, 0.0f);
+        for (const BattleEnemy& enemy : clearRadar.GetEnemies())
+            if (!enemy.defeated) clearRadar.ApplyTargetDamage(enemy.id, 1);
+    }
+    BuildFullGameUi(radarFlow, nullptr, &clearRadar, clearPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList);
+    pass &= Check(clearRadar.GetPhase() == BattlePhase::Clear &&
+        !HasRightRadar(radarList),
+        "Clear hides the target HUD radar");
+    pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
+        "Clear hides the direction ring");
     FirstPersonGame player(GameConfig{}, {0.0f, 2.0f, -3.0f},
         Vector3{0.0f, 2.0f, 10.0f});
     ModelScene scene;
@@ -95,6 +737,23 @@ int main() {
         Near(fontCommands[1].u, 10.0f * 9.0f / 128.0f) &&
         Near(fontCommands[1].v, 6.0f * 18.0f / 128.0f),
         "Font commands retain the original atlas cells and character advance");
+    glyphs.Clear();
+    glyphs.SetTextShadowEnabled(true);
+    glyphs.Text("A~", 10.0f, 20.0f, 1.25f, {0.6f, 0.8f, 1.0f, 0.5f});
+    const auto& shadowGlyphs = glyphs.GetCommands();
+    pass &= Check(shadowGlyphs.size() == 4 &&
+        Near(shadowGlyphs[0].x, 11.0f) &&
+        Near(shadowGlyphs[0].y, 21.0f) &&
+        Near(shadowGlyphs[0].color.a, 0.39f) &&
+        Near(shadowGlyphs[2].x, 10.0f) &&
+        Near(shadowGlyphs[2].y, 20.0f) &&
+        Near(shadowGlyphs[2].color.a, 0.5f) &&
+        Near(shadowGlyphs[0].u, shadowGlyphs[2].u),
+        "HUD shadow precedes original-color glyphs without changing font UVs");
+    glyphs.Clear();
+    glyphs.Text("A", 10.0f, 20.0f);
+    pass &= Check(glyphs.GetCommands().size() == 1,
+        "Clearing a draw list resets the optional text shadow");
 
     BuildFullGameUi(flow, nullptr, nullptr, player, 0.25, cockpit,
         false, scene, list);
@@ -134,8 +793,9 @@ int main() {
             2560.0f), "Story background fills the whole ultrawide viewport");
     pass &= Check(FindText(list, "SPACE / ENTER / A: NEXT", 1059, 650) >= 0 &&
         FindText(list, "K / START: SKIP", 1095, 682) >= 0 &&
+        FindText(list, "K / START: SKIP", 1096, 683) < 0 &&
         1059.0f + 23.0f * 9.0f <= 1280.0f,
-        "Story prompts remain readable and inside the design width");
+        "Story prompts stay unshadowed and inside the design width");
     const int storyPrompt = FindText(list, "SPACE / ENTER / A: NEXT",
         1059, 650);
     pass &= Check(storyPrompt >= 0 &&
@@ -152,6 +812,7 @@ int main() {
     BuildFullGameUi(flow, nullptr, nullptr, player, 0.0, cockpit,
         false, scene, list);
     pass &= Check(FindText(list, "MISSION COMPLETE", 500, 650, 1.3f) >= 0 &&
+        FindText(list, "MISSION COMPLETE", 501, 651, 1.3f) < 0 &&
         FindText(list, "ENTER / A / K / START: RETURN TO TITLE",
             380, 682) >= 0,
         "Ending hold keeps the original return prompt");
@@ -165,9 +826,12 @@ int main() {
     BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
         false, scene, list);
     const int overlay = FindRectangle(list, 0, 0, 1280, 720, 0.75f);
-    const int base = FindText(list, "BASE HP", 600, 12, 1.2f);
+    const int base = FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f);
     pass &= Check(overlay >= 0 && base > overlay,
         "Startup blackout is drawn before the enabled HUD");
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP") + 1, 13, 1.2f) >= 0 &&
+        FindText(list, cockpit.GetTitle(), 461, 153, 1.2f) >= 0,
+        "Startup checks and HUD labels use the shared text shadow");
     pass &= Check(list.GetCommands()[overlay].placement ==
         UiPlacement::FullViewport,
         "Cockpit blackout covers the entire output viewport");
@@ -175,6 +839,30 @@ int main() {
         "Tutorial HUD visibility overrides startup line count");
     pass &= Check(FindText(list, "K / START: SKIP TUTORIAL", 1020, 690, 1.0f) < 0,
         "Tutorial skip prompt stays hidden during startup");
+
+    constexpr CockpitMode startupModes[]{CockpitMode::FullStartup,
+        CockpitMode::QuickStartup, CockpitMode::BossStartup};
+    for (CockpitMode mode : startupModes) {
+        cockpit.Start(mode);
+        cockpit.Update(mode == CockpitMode::FullStartup ? 3.1f : 1.0f);
+        BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+            false, scene, list);
+        pass &= Check(FindText(list, "SYSTEM ALL GREEN", 470, 465, 1.8f) >= 0 &&
+            FindText(list, "START UP", 550, 365.0f, 2.5f) < 0 &&
+            FindText(list, "SUPER ROBOT BEAST G",
+                CenteredTextX("SUPER ROBOT BEAST G", 1.4f), 310.0f, 1.4f) < 0,
+            "All-green text precedes the startup final cue");
+        cockpit.Update(mode == CockpitMode::FullStartup ? 0.71f : 0.31f);
+        BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+            false, scene, list);
+        pass &= Check(FindText(list, "START UP", 550, 365.0f, 2.5f) >= 0 &&
+            FindText(list, "SUPER ROBOT BEAST G",
+                CenteredTextX("SUPER ROBOT BEAST G", 1.4f), 310.0f, 1.4f) >= 0 &&
+            FindText(list, cockpit.GetTitle(), 460, 152, 1.2f) < 0 &&
+            FindText(list, "SYSTEM ALL GREEN", 470, 465, 1.8f) < 0 &&
+            FindText(list, cockpit.GetLine(0), 430, 220) < 0,
+            "Final startup cue replaces checks in all startup modes");
+    }
 
     cockpit.Reset();
     BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
@@ -235,6 +923,9 @@ int main() {
             true, scene, list);
         pass &= Check(FindText(list, bossLabel, 520, 96, 1.1f) < 0,
             "Practice F3 data replaces the regular Boss HP label");
+        pass &= Check(FindText(list, "SESSION: TUTORIAL", 760, 16) >= 0 &&
+            FindText(list, "SESSION: TUTORIAL", 761, 17) >= 0,
+            "F3 data text uses the shared HUD shadow");
     }
 
     TutorialSession steps;
@@ -268,7 +959,10 @@ int main() {
     pass &= Check(steps.GetStep() == TutorialStep::Punch &&
         FindText(list, "SHIFT + LMB / RMB: PUNCH   L WAIT   R WAIT",
             360, 168) >= 0 &&
-        FindText(list, "L ARM", 440, 570, 1.3f) >= 0,
+        FindText(list, "L ARM", 440, 570, 1.3f) >= 0 &&
+        !HasRightRadar(list) &&
+        CountRingSegments(list, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 0,
         "Punch step enables both arm indicators and shared progress");
     observation.leftPunchHit = true;
     steps.Update(1.0f / 60.0f, {}, observation);
@@ -285,8 +979,13 @@ int main() {
         false, scene, list);
     pass &= Check(steps.GetStep() == TutorialStep::RocketPunch &&
         FindText(list, "LMB / RMB: ROCKET PUNCH   L WAIT   R WAIT",
-            360, 168) >= 0,
-        "Rocket Punch step uses original shared progress line");
+            360, 168) >= 0 &&
+        FindText(list, "LMB / RMB: ROCKET PUNCH   L WAIT   R WAIT",
+            361, 169) >= 0 &&
+        HasRightRadar(list) &&
+        CountRingSegments(list, 640.0f, 360.0f,
+            60.0f, UiPlacement::Safe) == 48,
+        "Rocket Punch step activates the lock-on radar and shadowed instruction");
 
     observation.leftRocketHit = observation.rightRocketHit = true;
     steps.Update(1.0f / 60.0f, {}, observation);
@@ -357,13 +1056,167 @@ int main() {
     CombatSession day1(BattlePreviewKind::Day1, player);
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
+        FindText(list, "15 / 15", CenteredTextX("15 / 15"), 38, 1.2f) >= 0 &&
+        DefenseCellIs(list, 0, {0.42f, 1.0f, 0.62f, 0.95f}) &&
+        DefenseCellIs(list, 13, {0.42f, 1.0f, 0.62f, 0.95f}) &&
+        DefenseCellIs(list, 14, {0.42f, 1.0f, 0.62f, 0.95f}),
+        "Day1 shows actual shield plus Base HP in one bar");
+    CombatSession day2(BattlePreviewKind::Day2, player);
+    BuildFullGameUi(flow, nullptr, &day2, player, 0.0, cockpit,
+        false, scene, list);
+    pass &= Check(FindText(list, "15 / 15", CenteredTextX("15 / 15"), 38, 1.2f) >= 0,
+        "Day2 uses the shared 14-point generator plus one Base point");
+    CombatSession boss(BattlePreviewKind::Boss, player);
+    BuildFullGameUi(flow, nullptr, &boss, player, 0.0, cockpit,
+        false, scene, list);
+    pass &= Check(FindText(list, "15 / 15", CenteredTextX("15 / 15"), 38, 1.2f) >= 0,
+        "Boss battle uses the shared defense bar");
+    BattleCombatConfig tutorialConfig{};
+    tutorialConfig.enemy.generatorHitPoints = 7;
+    TutorialEncounter configuredTutorial(tutorialConfig);
+    BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, &configuredTutorial);
+    pass &= Check(FindText(list, "8 / 8", CenteredTextX("8 / 8"), 38, 1.2f) >= 0,
+        "Tutorial reads its loaded shield capacity rather than fixed HUD data");
+
+    FirstPersonGame defensePlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession defense(BattlePreviewKind::Practice, defensePlayer);
+    bool checkedPartial = false;
+    for (int tick = 0; tick < 3900 &&
+            defense.GetDefenseState() == DefenseState::ShieldActive; ++tick) {
+        GameInput input{};
+        if (tick % 500 == 0)
+            input.practiceCommand = PracticeCommand::MissileLine;
+        defense.Update(1.0f / 60.0f, input, 0.0f, 0.0f);
+        if (!checkedPartial && defense.GetGeneratorHitPoints() < 14 &&
+                defense.GetGeneratorHitPoints() > 0) {
+            BuildFullGameUi(flow, nullptr, &defense, defensePlayer,
+                0.0, cockpit, false, scene, list);
+            char expected[24]{};
+            std::snprintf(expected, sizeof(expected), "%d / 15",
+                defense.GetGeneratorHitPoints() + 1);
+            checkedPartial = FindText(list, expected, CenteredTextX(expected), 38, 1.2f) >= 0 &&
+                DefenseCellIs(list, 0, {0.42f, 1.0f, 0.62f, 0.95f});
+        }
+    }
+    BuildFullGameUi(flow, nullptr, &defense, defensePlayer,
+        0.0, cockpit, false, scene, list);
+    const int centerWarning = FindText(list, "SHIELD FAILURE",
+        CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f);
+    const int warningPanel = FindRectangle(list, 493, 176, 294, 94, 0.45f);
+    const int topPanel = FindRectangle(list, 580, 59, 120, 21, 0.55f);
+    const int topWarning = FindText(list, "BASE EXPOSED",
+        CenteredTextX("BASE EXPOSED", 1.0f), 61, 1.0f);
+    const int baseCell = FindRectangle(list, 499, 68, 16, 10);
+    const auto alertIsCenteredAt = [&](float width, float height) {
+        if (topWarning < 0) return false;
+        const UiLayout layout(width, height);
+        const UiBounds firstLetter = layout.Map(list.GetCommands()[topWarning]);
+        constexpr float labelWidth = 12.0f * 9.0f;
+        return Near(firstLetter.left + labelWidth * layout.safeScale * 0.5f,
+            width * 0.5f);
+    };
+    bool onlyCoreIsRed = defense.GetDefenseState() == DefenseState::ShieldFading &&
+        defense.GetBaseHitPoints() == 1 && checkedPartial &&
+        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
+        FindText(list, "1 / 15", CenteredTextX("1 / 15"), 38, 1.2f) >= 0 &&
+        topPanel > baseCell && topWarning > topPanel &&
+        alertIsCenteredAt(1280.0f, 720.0f) &&
+        alertIsCenteredAt(1600.0f, 900.0f) &&
+        alertIsCenteredAt(2560.0f, 1080.0f) &&
+        warningPanel >= 0 && centerWarning > warningPanel &&
+        Near(list.GetCommands()[centerWarning].color.r, 1.0f) &&
+        Near(list.GetCommands()[centerWarning].color.g, 0.20f) &&
+        FindText(list, "BASE EXPOSED",
+            CenteredTextX("BASE EXPOSED", 1.8f), 226, 1.8f) >= 0 &&
+        DefenseCellIs(list, 14, {0.12f, 0.32f, 0.19f, 0.75f}) &&
+        DefenseCellIs(list, 0, {1.0f, 0.20f, 0.16f, 0.98f});
+    pass &= Check(onlyCoreIsRed,
+        "Broken shield retains one red Base cell through the protected fade");
+    BuildFullGameUi(flow, nullptr, &defense, defensePlayer,
+        0.8, cockpit, false, scene, list);
+    pass &= Check(FindRectangle(list, 580, 59, 120, 21, 0.55f) < 0 &&
+        FindText(list, "BASE EXPOSED",
+            CenteredTextX("BASE EXPOSED", 1.0f), 61, 1.0f) < 0 &&
+        FindText(list, "SHIELD FAILURE",
+            CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f) >= 0,
+        "Top Base warning blinks without hiding the central failure message");
+    BattleCombatConfig day2DefenseConfig{};
+    day2DefenseConfig.enemy.generatorHitPoints = 20;
+    FirstPersonGame day2DefensePlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession day2Defense(BattlePreviewKind::Practice,
+        day2DefensePlayer, {}, day2DefenseConfig);
+    for (int tick = 0; tick < 3900 &&
+            day2Defense.GetGeneratorHitPoints() > 0; ++tick) {
+        GameInput input{};
+        if (tick % 500 == 0)
+            input.practiceCommand = PracticeCommand::MissileLine;
+        day2Defense.Update(1.0f / 60.0f, input, 0.0f, 0.0f);
+    }
+    BuildFullGameUi(flow, nullptr, &day2Defense, day2DefensePlayer,
+        0.0, cockpit, false, scene, list);
+    pass &= Check(day2Defense.GetGeneratorHitPoints() == 0 &&
+        day2Defense.GetBaseHitPoints() == 1 &&
+        FindText(list, "1 / 21", CenteredTextX("1 / 21"), 38, 1.2f) >= 0 &&
+        DefenseCellIs(list, 0, {1.0f, 0.20f, 0.16f, 0.98f}),
+        "Day2 shield loss leaves one actual Base HP in the red last cell");
+    for (int tick = 0; tick < 80 &&
+            defense.GetDefenseState() != DefenseState::BaseExposed; ++tick)
+        defense.Update(1.0f / 60.0f, {}, 0.0f, 0.0f);
+    BuildFullGameUi(flow, nullptr, &defense, defensePlayer,
+        0.0, cockpit, false, scene, list);
+    pass &= Check(defense.GetDefenseState() == DefenseState::BaseExposed &&
+        FindText(list, "BASE EXPOSED",
+            CenteredTextX("BASE EXPOSED", 1.0f), 61, 1.0f) >= 0 &&
+        FindText(list, "SHIELD FAILURE",
+            CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f) >= 0 &&
+        DefenseCellIs(list, 0, {1.0f, 0.20f, 0.16f, 0.98f}),
+        "Exposed Base keeps the red last cell after fade completion");
+    for (int tick = 0; tick < 80; ++tick)
+        defense.Update(1.0f / 60.0f, {}, 0.0f, 0.0f);
+    BuildFullGameUi(flow, nullptr, &defense, defensePlayer,
+        0.0, cockpit, false, scene, list);
+    pass &= Check(defense.GetDefenseWarningRemaining() == 0.0f &&
+        FindText(list, "SHIELD FAILURE",
+            CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f) < 0 &&
+        FindText(list, "BASE EXPOSED",
+            CenteredTextX("BASE EXPOSED", 1.0f), 61, 1.0f) >= 0,
+        "Central warning expires while the exposed-Base HUD alert persists");
+    for (int tick = 0; tick < 1200 && defense.GetBaseHitPoints() > 0; ++tick) {
+        GameInput input{};
+        if (tick == 0) input.practiceCommand = PracticeCommand::SingleMissile;
+        defense.Update(1.0f / 60.0f, input, 0.0f, 0.0f);
+    }
+    BuildFullGameUi(flow, nullptr, &defense, defensePlayer,
+        0.0, cockpit, false, scene, list);
+    pass &= Check(defense.GetBaseHitPoints() == 0 &&
+        FindText(list, "0 / 15", CenteredTextX("0 / 15"), 38, 1.2f) >= 0 &&
+        FindText(list, "SHIELD FAILURE",
+            CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f) < 0 &&
+        DefenseCellIs(list, 0, {0.12f, 0.32f, 0.19f, 0.75f}),
+        "Destroyed Base shows zero actual HP and an empty final cell");
+    GameInput resetDefense{};
+    resetDefense.resetTarget.pressed = true;
+    defense.Update(1.0f / 60.0f, resetDefense, 0.0f, 0.0f);
+    BuildFullGameUi(flow, nullptr, &defense, defensePlayer,
+        0.0, cockpit, false, scene, list);
+    pass &= Check(FindText(list, "15 / 15", CenteredTextX("15 / 15"), 38, 1.2f) >= 0 &&
+        FindText(list, "BASE EXPOSED",
+            CenteredTextX("BASE EXPOSED", 1.0f), 61, 1.0f) < 0 &&
+        DefenseCellIs(list, 0, {0.42f, 1.0f, 0.62f, 0.95f}),
+        "Practice reset restores the combined Base HP bar");
+    BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
+        false, scene, list);
     pass &= Check(FindText(list, "READY - PRESS ENTER / GAMEPAD START TO START",
         405, 300, 1.5f) >= 0,
         "Ready prompt appears before battle starts");
     cockpit.Start(CockpitMode::FullStartup);
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
-    pass &= Check(FindText(list, "BASE HP", 600, 12, 1.2f) >= 0 &&
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
         FindText(list, "ARMOR", 44, 628, 1.2f) < 0 &&
         FindText(list, "READY - PRESS ENTER / GAMEPAD START TO START",
             405, 300, 1.5f) < 0,
@@ -373,7 +1226,7 @@ int main() {
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
     pass &= Check(FindText(list, "WARNING", 560, 260, 1.8f) >= 0 &&
-        FindText(list, "BASE HP", 600, 12, 1.2f) < 0,
+        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0,
         "Emergency shutdown covers the battle HUD");
     cockpit.SetEmergency(true, 0.5f);
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
@@ -387,7 +1240,7 @@ int main() {
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
     pass &= Check(FindRectangle(list, 0, -360, 1280, 720) >= 0 &&
-        FindText(list, "BASE HP", 600, 12, 1.2f) < 0,
+        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0,
         "Cinematic curtain suppresses battle HUD");
     cockpit.Start(CockpitMode::FullStartup);
     constexpr FlowPhase startupPhases[]{FlowPhase::Tutorial, FlowPhase::Day1,
@@ -450,5 +1303,54 @@ int main() {
     pass &= Check(readyLeftLocks > 0 && CountLockBars(list, 0.20f) == 0 &&
         CountLockBars(list, 1.0f) > 0,
         "Punch charging hides only its own Rocket lock frames");
+    flow = {};
+    flow.phase = FlowPhase::Tutorial;
+    TutorialIntroPresentation briefing;
+    briefing.Start();
+    briefing.Update();
+    BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::CenterOnly, &briefing);
+    const int communicationPanel = FindRectangle(list, 930, 54, 330, 120);
+    pass &= Check(communicationPanel >= 0 &&
+        FindText(list, "THIS IS THE BASE. DEFEND IT.", 944, 112) < 0,
+        "radio beep opens the communication panel before spoken subtitles");
+    for (int tick = 1; tick < TutorialIntroPresentation::kRadioBeepTicks; ++tick)
+        briefing.Update();
+    BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::CenterOnly, &briefing);
+    const int briefingCaption = FindText(list,
+        "THIS IS THE BASE. DEFEND IT.", 944, 112);
+    const int speakingPanel = FindRectangle(list, 930, 54, 330, 120);
+    pass &= Check(speakingPanel >= 0 && briefingCaption > speakingPanel &&
+        list.GetCommands()[speakingPanel].placement == UiPlacement::RightEdge &&
+        FindText(list, "PILOT OPERATION VERIFICATION  01 / 06", 360, 112) < 0,
+        "briefing uses the right-edge communication panel instead of tutorial controls");
+    for (const auto [width, height] : {std::pair{1280, 720},
+            std::pair{1600, 900}, std::pair{2560, 1080}}) {
+        BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+            false, scene, list, 0.0f, width, height, nullptr,
+            RadarDisplayMode::CenterOnly, &briefing);
+        const int panel = FindRectangle(list, 930, 54, 330, 120);
+        if (panel < 0) {
+            pass &= Check(false, "communication panel exists at each viewport size");
+            continue;
+        }
+        const UiLayout layout(static_cast<float>(width),
+            static_cast<float>(height));
+        const UiBounds bounds = layout.Map(list.GetCommands()[panel]);
+        pass &= Check(Near(bounds.left + bounds.width,
+                width - 20.0f * layout.safeScale) &&
+            bounds.top > 18.0f * layout.safeScale &&
+            bounds.top + bounds.height <= height,
+            "communication panel stays at the right safe edge below F4");
+    }
+    briefing.Reset();
+    BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::CenterOnly, &briefing);
+    pass &= Check(FindRectangle(list, 930, 54, 330, 120) < 0,
+        "communication panel clears when the briefing is skipped");
     return pass ? 0 : 1;
 }

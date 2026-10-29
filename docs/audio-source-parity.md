@@ -26,6 +26,8 @@
 
 The other mapped cues, including landing, Charge, Boss attacks, cockpit, shutdown, engine, footsteps, and victory BGM, retain their previous source-aligned files and gains. `combat-feedback.cfg` is the source for the new gain values and reports invalid values with a filename and line number.
 
+The user-requested `radio_beep.wav` is an intentional addition to the Tutorial, not an original-game cue. It plays before the opening personnel contact and each new Tutorial step. Repeated reminders and system voices do not trigger it. The WAV is a project-local conversion of the supplied MP3; its gain is `tutorialRadioBeepGain` (default 0.55). Personnel speech begins 33 fixed ticks after the beep starts, and subtitles begin with speech.
+
 ## Verification limits
 
 - `CombatFeedbackTests` uses SDL's dummy audio driver. It verifies loading, gain configuration, event routing, overlapping stream allocation, immediate music switching, and stop/queue behavior. It does not establish audible similarity.

@@ -1,11 +1,13 @@
 #include "Data/BattleCombatConfig.h"
 #include "Game/FirstPersonGame.h"
 #include "Gameplay/Combat/CombatSession.h"
+#include "Gameplay/Combat/BattleProjectileMotion.h"
 #include "Gameplay/Combat/PlayerAudioEvents.h"
 #include "Gameplay/Combat/EncounterConfig.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
 #include "Input/FixedStepInputBuffer.h"
 #include "Platform/FixedStepClock.h"
+#include "World/DefenseLayout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +25,43 @@ struct Snapshot {
     std::size_t enemyCount = 0;
     int wave = 0;
 };
+
+struct CrystalSnapshot {
+    bool hasSpike = false;
+    bool hasCube = false;
+    Vector3 spikePosition{};
+    Vector3 cubePosition{};
+};
+
+CrystalSnapshot SimulateCrystals(int renderedFps,
+    BattleCombatConfig combat) {
+    combat.boss.idleDecisionInterval = 100.0f;
+    combat.boss.crystalSpikeInitialDelay = 0.05f;
+    combat.boss.crystalSpikeInterval = 100.0f;
+    combat.boss.crystalCubeInitialDelay = 0.05f;
+    combat.boss.crystalCubeInterval = 100.0f;
+    FirstPersonGame player(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Boss, player, {}, combat);
+    session.Start(true);
+    FixedStepClock clock;
+    for (int frame = 0; frame < renderedFps * 3; ++frame) {
+        const int steps = clock.Advance(1.0 / renderedFps);
+        for (int step = 0; step < steps; ++step)
+            session.Update(kStep, {}, 0.0f, 0.0f);
+    }
+    CrystalSnapshot result;
+    for (const BattleProjectile& projectile : session.GetProjectiles()) {
+        if (projectile.type == BattleProjectileType::CrystalSpike) {
+            result.hasSpike = true;
+            result.spikePosition = projectile.position;
+        } else if (projectile.type == BattleProjectileType::CrystalCube) {
+            result.hasCube = true;
+            result.cubePosition = projectile.position;
+        }
+    }
+    return result;
+}
 
 Snapshot Simulate(int fps, const EncounterConfig& encounter,
     const BattleCombatConfig& combat) {
@@ -103,6 +142,24 @@ int main(int argc, char** argv) {
     if (argc != 2) {
         return 1;
     }
+    if (BattleProjectileName(BattleProjectileType::BaseAttackMissile) !=
+            "Base-Attack Missile" ||
+        BattleProjectileCode(BattleProjectileType::WeavingBomb) != "WB" ||
+        BattleProjectileCode(BattleProjectileType::MechAttackMissile) != "MAM" ||
+        BattleProjectileCode(BattleProjectileType::StraightLineMissile) != "SLM" ||
+        BattleProjectileCode(BattleProjectileType::WeavingBaseAttackBomb) != "WBB" ||
+        BattleProjectileCode(BattleProjectileType::EvasiveBomb) != "EB" ||
+        ProjectileFlightRuleFor(BattleProjectileType::StraightLineMissile) !=
+            ProjectileFlightRule::StraightLine ||
+        ProjectileFlightRuleFor(BattleProjectileType::CrystalSpike) !=
+            ProjectileFlightRule::StraightLine ||
+        ProjectileFlightRuleFor(BattleProjectileType::WeavingBaseAttackBomb) !=
+            ProjectileFlightRule::Weaving ||
+        ProjectileFlightRuleFor(BattleProjectileType::CrystalCube) !=
+            ProjectileFlightRule::Weaving) {
+        std::puts("FAIL: projectile type registry");
+        return 1;
+    }
     const std::filesystem::path directory = argv[1];
     EncounterConfig day1;
     EncounterConfig day2;
@@ -112,6 +169,77 @@ int main(int argc, char** argv) {
         !LoadEncounterConfig(directory / "day2-encounter.cfg", day2, error) ||
         !LoadBattleCombatConfig(directory, combat, error)) {
         std::printf("FAIL: %s\n", error.c_str());
+        return 1;
+    }
+    if (combat.enemy.generatorHitPoints != 14 ||
+        combat.enemy.day2GeneratorHitPoints != 14 ||
+        combat.enemy.baseHitPoints != 1) {
+        std::puts("FAIL: shipping Base durability must total 15 HP in every mode");
+        return 1;
+    }
+    const auto bam = FindBattleProjectileDefinition(
+        BattleProjectileType::BaseAttackMissile, combat.projectile);
+    const auto wb = FindBattleProjectileDefinition(
+        BattleProjectileType::WeavingBomb, combat.projectile);
+    const auto wbb = FindBattleProjectileDefinition(
+        BattleProjectileType::WeavingBaseAttackBomb, combat.projectile);
+    const auto spike = FindBattleProjectileDefinition(
+        BattleProjectileType::CrystalSpike, combat.projectile);
+    const auto cube = FindBattleProjectileDefinition(
+        BattleProjectileType::CrystalCube, combat.projectile);
+    if (!bam || !wb || !wbb || !spike || !cube ||
+        FindBattleProjectileDefinition(BattleProjectileType::MechAttackMissile,
+            combat.projectile) ||
+        FindBattleProjectileDefinition(BattleProjectileType::StraightLineMissile,
+            combat.projectile) ||
+        FindBattleProjectileDefinition(BattleProjectileType::EvasiveBomb,
+            combat.projectile) ||
+        spike->speed != combat.projectile.crystalSpikeSpeed ||
+        spike->radius != combat.projectile.crystalSpikeRadius ||
+        cube->speed != combat.projectile.crystalCubeSpeed ||
+        cube->radius != combat.projectile.crystalCubeRadius ||
+        wbb->speed != wb->speed || wbb->radius != wb->radius ||
+        bam->flightRule != ProjectileFlightRule::BaseAttackTurn) {
+        std::puts("FAIL: projectile definitions or reserved types");
+        return 1;
+    }
+    const Vector3 launch{8.0f, 5.0f, 18.0f};
+    const Vector3 target{0.0f, 4.65f, -16.0f};
+    const Vector3 horizontal = DirectionToProjectileTarget(launch, target,
+        ProjectileAimPlane::Horizontal);
+    const Vector3 full3D = DirectionToProjectileTarget(launch, target,
+        ProjectileAimPlane::Full3D);
+    const Vector3 forward{3.0f, 4.55f, 10.0f};
+    const Vector3 spikePosition = ProjectilePositionForFlight(forward,
+        horizontal, 0.5f, 0.0f, *spike);
+    const Vector3 cubePosition = ProjectilePositionForFlight(forward,
+        horizontal, 0.5f, 0.0f, *cube);
+    const Vector3 wbbPosition = ProjectilePositionForFlight(forward,
+        horizontal, 0.5f, 0.0f, *wbb);
+    if (horizontal.y != 0.0f || full3D.y >= 0.0f ||
+        spikePosition.x != forward.x || spikePosition.z != forward.z ||
+        std::abs(cubePosition.x - forward.x) < 0.1f ||
+        std::abs(wbbPosition.x - forward.x) < 0.1f ||
+        std::abs(cubePosition.x - wbbPosition.x) < 0.01f) {
+        std::puts("FAIL: shared projectile flight rules or launch directions");
+        return 1;
+    }
+    const CrystalSnapshot crystal30 = SimulateCrystals(30, combat);
+    const CrystalSnapshot crystal60 = SimulateCrystals(60, combat);
+    const CrystalSnapshot crystal120 = SimulateCrystals(120, combat);
+    const auto samePosition = [](const Vector3& left, const Vector3& right) {
+        return std::abs(left.x - right.x) < 0.0001f &&
+            std::abs(left.y - right.y) < 0.0001f &&
+            std::abs(left.z - right.z) < 0.0001f;
+    };
+    if (!crystal30.hasSpike || !crystal30.hasCube ||
+        !crystal60.hasSpike || !crystal60.hasCube ||
+        !crystal120.hasSpike || !crystal120.hasCube ||
+        !samePosition(crystal30.spikePosition, crystal60.spikePosition) ||
+        !samePosition(crystal30.spikePosition, crystal120.spikePosition) ||
+        !samePosition(crystal30.cubePosition, crystal60.cubePosition) ||
+        !samePosition(crystal30.cubePosition, crystal120.cubePosition)) {
+        std::puts("FAIL: crystal flight changed with render frame rate");
         return 1;
     }
     FirstPersonEvents simultaneous{};
@@ -260,7 +388,7 @@ int main(int argc, char** argv) {
         }
     }
     if (!sawExplosion || session.GetPhase() != BattlePhase::Clear ||
-        session.GetWaveIndex() != 2) {
+        session.GetWaveIndex() != static_cast<int>(day1.waves.size()) - 1) {
         std::puts("FAIL: Day1 waves did not advance through Clear");
         return 1;
     }
@@ -278,9 +406,42 @@ int main(int argc, char** argv) {
         }
     }
     if (day2Session.GetPhase() != BattlePhase::Clear ||
-        day2Session.GetWaveIndex() != 2 ||
-        day2Session.GetBaseHitPoints() != combat.enemy.day2BaseHitPoints) {
-        std::puts("FAIL: Day2 waves or 20 HP base did not reach Clear");
+        day2Session.GetWaveIndex() != static_cast<int>(day2.waves.size()) - 1 ||
+        day2Session.GetGeneratorHitPoints() !=
+            combat.enemy.day2GeneratorHitPoints) {
+        std::puts("FAIL: Day2 waves or configured generator did not reach Clear");
+        return 1;
+    }
+    EncounterConfig splitEncounter;
+    BattleWave splitWave = day1.waves.front();
+    splitWave.maximumActive = 2;
+    splitWave.maximumActiveByType = {2, 0, 0};
+    splitWave.firstSpawnDelay = 0.0f;
+    splitWave.initialSpawnInterval = 0.0f;
+    splitWave.periodicSpawnInterval = 0.0f;
+    splitWave.spawns = {{BattleEnemyType::MissileUnit, 1, 1, 0},
+        {BattleEnemyType::MissileUnit, 1, 1, 4}};
+    splitEncounter.waves.push_back(splitWave);
+    FirstPersonGame splitPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession splitSession(BattlePreviewKind::Day1, splitPlayer,
+        splitEncounter, combat);
+    splitSession.Start(true);
+    splitSession.Update(kStep, {}, 0.0f, 0.0f);
+    splitSession.Update(kStep, {}, 0.0f, 0.0f);
+    if (splitSession.GetEnemies().size() != 2 ||
+        splitSession.GetEnemies()[0].lane != 0 ||
+        splitSession.GetEnemies()[0].spawnGroupIndex != 0 ||
+        splitSession.GetEnemies()[1].lane != 4 ||
+        splitSession.GetEnemies()[1].spawnGroupIndex != 1) {
+        std::puts("FAIL: multiple same-type spawn groups lost their origin");
+        return 1;
+    }
+    splitSession.SetEncounterConfig(day1);
+    splitSession.Start(true);
+    if (splitSession.GetWaveCount() != static_cast<int>(day1.waves.size()) ||
+        !splitSession.GetEnemies().empty()) {
+        std::puts("FAIL: restarting did not adopt the new encounter config");
         return 1;
     }
     GameInput reset{};
@@ -288,7 +449,7 @@ int main(int argc, char** argv) {
     session.Update(kStep, reset, 0.0f, 0.0f);
     if (session.GetPhase() != BattlePhase::Ready ||
         !session.GetEnemies().empty() ||
-        session.GetBaseHitPoints() != combat.enemy.baseHitPoints) {
+        session.GetGeneratorHitPoints() != combat.enemy.generatorHitPoints) {
         std::puts("FAIL: battle reset retained old state");
         return 1;
     }
@@ -310,13 +471,121 @@ int main(int argc, char** argv) {
     retrySession.Update(kStep, retry, 0.0f, 0.0f);
     if (retrySession.GetPhase() != BattlePhase::Countdown ||
         retryPlayer.GetVitality().IsDefeated() ||
-        retrySession.GetBaseHitPoints() != combat.enemy.baseHitPoints ||
+        retrySession.GetGeneratorHitPoints() !=
+            combat.enemy.generatorHitPoints ||
         !retrySession.GetEnemies().empty()) {
         std::puts("FAIL: Enter retry did not reset the battle and start countdown");
         return 1;
     }
     CombatSession bossSession(BattlePreviewKind::Boss, player, {}, combat);
     bossSession.Start(true);
+    {
+        BattleCombatConfig previewCombat = combat;
+        previewCombat.boss.idleDecisionInterval = 100.0f;
+        previewCombat.boss.crystalSpikeInitialDelay = 100.0f;
+        previewCombat.boss.crystalCubeInitialDelay = 100.0f;
+        FirstPersonGame previewPlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+            std::vector<FirstPersonTarget>{});
+        CombatSession preview(BattlePreviewKind::Boss, previewPlayer, {},
+            previewCombat);
+        GameInput needleKey{};
+        needleKey.practiceCommand = PracticeCommand::BossNeedleCombo;
+        preview.Update(kStep, needleKey, 0.0f, 0.0f, true);
+        if (preview.GetBoss()) {
+            std::puts("FAIL: Needle Combo test key worked before the Boss preview started");
+            return 1;
+        }
+        preview.Start(true);
+        preview.Update(kStep, needleKey, 0.0f, 0.0f, true);
+        if (!preview.GetBoss() ||
+            preview.GetBoss()->GetMode() != BossMode::Entrance) {
+            std::puts("FAIL: Needle Combo test key interrupted the Boss entrance");
+            return 1;
+        }
+        for (int tick = 0; tick < 600 && preview.GetBoss() &&
+                preview.GetBoss()->GetMode() == BossMode::Entrance; ++tick)
+            preview.Update(kStep, {}, 0.0f, 0.0f, true);
+        if (!preview.GetBoss() || preview.GetBoss()->GetMode() != BossMode::Idle) {
+            std::puts("FAIL: Boss preview did not finish the entrance for the test key");
+            return 1;
+        }
+        preview.Update(kStep, needleKey, 0.0f, 0.0f);
+        if (preview.GetBoss()->GetMode() != BossMode::Idle) {
+            std::puts("FAIL: Needle Combo test key affected a non-preview battle");
+            return 1;
+        }
+        preview.Update(kStep, needleKey, 0.0f, 0.0f, true);
+        if (preview.GetBoss()->GetMode() != BossMode::NeedleCombo) {
+            std::printf("FAIL: C did not start Needle Combo in the Boss preview (phase=%d, mode=%d)\n",
+                static_cast<int>(preview.GetPhase()),
+                static_cast<int>(preview.GetBoss()->GetMode()));
+            return 1;
+        }
+    }
+    {
+        BattleCombatConfig finisherCombat = combat;
+        finisherCombat.boss.idleDecisionInterval = 100.0f;
+        finisherCombat.boss.crystalSpikeInitialDelay = 100.0f;
+        finisherCombat.boss.crystalCubeInitialDelay = 100.0f;
+        FirstPersonGame finisherPlayer(GameConfig{}, {0.0f, 5.85f, 18.0f},
+            std::vector<FirstPersonTarget>{});
+        CombatSession finisherSession(BattlePreviewKind::Boss,
+            finisherPlayer, {}, finisherCombat);
+        finisherSession.Start(true);
+        for (int tick = 0; tick < 600 && finisherSession.GetBoss() &&
+                finisherSession.GetBoss()->GetMode() == BossMode::Entrance;
+                ++tick) {
+            finisherSession.Update(kStep, {}, 0.0f, 0.0f, true);
+        }
+        GameInput needleKey{};
+        needleKey.practiceCommand = PracticeCommand::BossNeedleCombo;
+        finisherSession.Update(kStep, needleKey, 0.0f, 0.0f, true);
+        bool receivedFinisher = false;
+        for (int tick = 0; tick < 240; ++tick) {
+            GameInput move{};
+            if (finisherPlayer.GetPlayer().GetImpactState() !=
+                    PlayerImpactState::NeedleStun) {
+                move.moveX = 1.0f;
+            }
+            finisherSession.Update(kStep, move, 0.0f, 0.0f, true);
+            if (finisherPlayer.GetPlayer().GetImpactState() !=
+                    PlayerImpactState::Knockback) {
+                continue;
+            }
+            const Vector3& direction =
+                finisherSession.GetBoss()->GetNeedleComboDirection();
+            const Vector3& velocity = finisherPlayer.GetPlayer().GetVelocity();
+            const Vector3& playerPosition =
+                finisherPlayer.GetPlayer().GetPosition();
+            const Vector3& bossPosition =
+                finisherSession.GetBoss()->GetPosition();
+            const float radialX = playerPosition.x - bossPosition.x -
+                direction.x * finisherCombat.boss.needleStrikeOffset;
+            const float radialZ = playerPosition.z - bossPosition.z -
+                direction.z * finisherCombat.boss.needleStrikeOffset;
+            const float radialLength = std::hypot(radialX, radialZ);
+            const float speed = std::hypot(velocity.x, velocity.z);
+            // The offset makes radial knockback observably different from Boss facing.
+            if (radialLength < 0.01f ||
+                (radialX * direction.x + radialZ * direction.z) /
+                    radialLength > 0.98f) {
+                std::puts("FAIL: Needle finisher test did not separate radial and facing directions");
+                return 1;
+            }
+            if (speed < 0.001f ||
+                (velocity.x * direction.x + velocity.z * direction.z) /
+                    speed < 0.995f) {
+                std::puts("FAIL: Needle finisher did not push along Boss facing");
+                return 1;
+            }
+            receivedFinisher = true;
+            break;
+        }
+        if (!receivedFinisher) {
+            std::puts("FAIL: Needle finisher direction test did not receive impact");
+            return 1;
+        }
+    }
     for (const auto [attack, distance] :
         {std::tuple{BattleAttackType::Punch,
                 combat.boss.punchKnockbackDistance},
@@ -349,25 +618,23 @@ int main(int argc, char** argv) {
     if (!carrySession.ApplyTargetDamage("target_boss_core", 1,
             {BattleAttackType::Ultimate, {-1.0f, 5.85f, 30.0f},
                 {0.0f, 5.85f, 30.0f}}, true) ||
-        !carrySession.GetBoss()->IsUltimateWallCarryActive()) {
-        std::puts("FAIL: Ultimate did not start Boss wall carry");
+        !carrySession.GetBoss()->IsUltimateKnockedDown()) {
+        std::puts("FAIL: Ultimate did not knock down Boss");
         return 1;
     }
     carrySession.Update(kStep, {}, 0.0f, 0.0f);
-    if (std::abs(carrySession.GetBoss()->GetPosition().x -
-            carryPlayer.GetUltimateSpeed() * kStep) > 0.001f ||
+    if (carrySession.GetBoss()->GetPosition().y <=
+            combat.boss.hoverHeight ||
         std::abs(carrySession.GetBoss()->GetPreviousPosition().x) > 0.001f) {
-        std::puts("FAIL: Boss did not follow Ultimate flight speed");
+        std::puts("FAIL: Boss did not begin Ultimate fall");
         return 1;
     }
-    for (int step = 0; step < 120 &&
-            carrySession.GetBoss()->IsUltimateWallCarryActive(); ++step)
+    for (int step = 0; step < 500 &&
+            carrySession.GetBoss()->IsUltimateKnockedDown(); ++step)
         carrySession.Update(kStep, {}, 0.0f, 0.0f);
-    if (carrySession.GetBoss()->IsUltimateWallCarryActive() ||
-        std::abs(carrySession.GetBoss()->GetPosition().x -
-            (FirstPersonTuning::kBattlefieldMaximumX -
-                combat.boss.coreRadius)) > 0.001f) {
-        std::puts("FAIL: Ultimate did not carry Boss to battlefield wall");
+    if (carrySession.GetBoss()->IsUltimateKnockedDown() ||
+        carrySession.GetBoss()->GetMode() != BossMode::Idle) {
+        std::puts("FAIL: Boss did not recover from nonlethal Ultimate");
         return 1;
     }
     if (!bossSession.GetBoss() ||
@@ -438,7 +705,7 @@ int main(int argc, char** argv) {
         std::vector<FirstPersonTarget>{});
     CombatSession chargeSession(BattlePreviewKind::ChargeUnit, chargePlayer, {}, combat);
     chargeSession.Start(true);
-    if (chargeSession.GetHitboxes().size() != 1 ||
+    if (chargeSession.GetHitboxes().size() != 2 ||
         std::abs(chargeSession.GetHitboxes().front().radius -
             combat.enemy.radius) > 0.00001f) {
         std::puts("FAIL: ChargeUnit collision sphere differs from enemy rule");
@@ -516,13 +783,24 @@ int main(int argc, char** argv) {
         missilePlayer, {}, combat);
     missileSession.Start(true);
     const auto initialHitboxes = missileSession.GetHitboxes();
-    if (initialHitboxes.size() != 1 ||
+    if (initialHitboxes.size() != 2 ||
         initialHitboxes.front().kind != BattleHitboxKind::Enemy ||
         std::abs(initialHitboxes.front().radius - combat.enemy.radius) >
             0.00001f ||
         initialHitboxes.front().center.y !=
             combat.enemy.dropStartHeight) {
         std::puts("FAIL: enemy hitbox did not expose simulation radius and spawn center");
+        return 1;
+    }
+    const BattleHitbox& generatorHitbox = initialHitboxes.back();
+    if (generatorHitbox.kind != BattleHitboxKind::DefenseGenerator ||
+        generatorHitbox.center.x != 0.0f ||
+        std::abs(generatorHitbox.center.y -
+            (combat.enemy.combatHeightMinimum +
+                combat.enemy.combatHeightMaximum) * 0.5f) > 0.00001f ||
+        generatorHitbox.center.z != -16.0f ||
+        generatorHitbox.radius != 1.25f) {
+        std::puts("FAIL: generator hitbox does not match the wall Target model");
         return 1;
     }
     bool launched = false;
@@ -545,13 +823,289 @@ int main(int argc, char** argv) {
             }
             turnedTowardBase |= projectile.missileFlightState ==
                 BattleProjectile::MissileFlightState::BaseRun &&
-                projectile.direction.x * projectile.position.x <= 0.0f;
+                projectile.direction.x * projectile.position.x <= 0.0f &&
+                projectile.direction.y == 0.0f &&
+                projectile.targetPosition.x == generatorHitbox.center.x &&
+                projectile.targetPosition.z == generatorHitbox.center.z;
         }
     }
     if (!launched || !turnedTowardBase || !projectileHitboxMatched ||
-        (missileSession.GetBaseHitPoints() == combat.enemy.baseHitPoints &&
+        (missileSession.GetGeneratorHitPoints() ==
+                combat.enemy.generatorHitPoints &&
             missilePlayer.GetVitality().GetShieldLayers() == 3)) {
         std::puts("FAIL: MissileUnit did not turn toward base or hit player/base");
+        return 1;
+    }
+    FirstPersonGame generatorPlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession generatorSession(BattlePreviewKind::Practice,
+        generatorPlayer, {}, combat);
+    GameInput singleMissile{};
+    singleMissile.practiceCommand = PracticeCommand::SingleMissile;
+    generatorSession.Update(kStep, singleMissile, 0.0f, 0.0f);
+    bool missileStayedAtLaunchHeight = true;
+    for (int step = 0; step < 900 &&
+            generatorSession.GetGeneratorHitPoints() ==
+                combat.enemy.generatorHitPoints;
+            ++step) {
+        generatorSession.Update(kStep, {}, 0.0f, 0.0f);
+        for (const BattleProjectile& projectile :
+                generatorSession.GetProjectiles()) {
+            missileStayedAtLaunchHeight &= projectile.position.y >=
+                combat.enemy.combatHeightMinimum &&
+                projectile.position.y <= combat.enemy.combatHeightMaximum &&
+                projectile.direction.y == 0.0f;
+        }
+    }
+    if (!missileStayedAtLaunchHeight ||
+        generatorSession.GetGeneratorHitPoints() !=
+            combat.enemy.generatorHitPoints - 1) {
+        std::puts("FAIL: launch-height generator did not receive one missile hit");
+        return 1;
+    }
+    BattleCombatConfig defenseCombat = combat;
+    defenseCombat.enemy.generatorHitPoints = 1;
+    defenseCombat.enemy.baseHitPoints = 1;
+    FirstPersonGame defensePlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession defenseSession(BattlePreviewKind::Practice,
+        defensePlayer, {}, defenseCombat);
+    const auto hasDefenseHitbox = [&](BattleHitboxKind kind) {
+        const auto hitboxes = defenseSession.GetHitboxes();
+        return std::any_of(hitboxes.begin(), hitboxes.end(),
+            [kind](const BattleHitbox& hitbox) { return hitbox.kind == kind; });
+    };
+    if (!hasDefenseHitbox(BattleHitboxKind::DefenseGenerator) ||
+        hasDefenseHitbox(BattleHitboxKind::Base)) {
+        std::puts("FAIL: practice must expose the active generator hitbox");
+        return 1;
+    }
+    GameInput missileLine{};
+    missileLine.practiceCommand = PracticeCommand::MissileLine;
+    defenseSession.Update(kStep, missileLine, 0.0f, 0.0f);
+    bool hadMultipleProjectiles = false;
+    for (int step = 0; step < 1200 &&
+            defenseSession.GetDefenseState() == DefenseState::ShieldActive;
+            ++step) {
+        defenseSession.Update(kStep, {}, 0.0f, 0.0f);
+        hadMultipleProjectiles |= defenseSession.GetProjectiles().size() >= 2;
+    }
+    if (defenseSession.GetDefenseState() != DefenseState::ShieldFading ||
+        defenseSession.GetGeneratorHitPoints() != 0 ||
+        defenseSession.GetBaseHitPoints() != 1 ||
+        defenseSession.GetDefenseBarrierOpacity() <= 0.0f ||
+        !hadMultipleProjectiles || defenseSession.GetProjectiles().empty() ||
+        !defenseSession.GetDefenseShockwave().active ||
+        defenseSession.GetDefenseShockwave().radius != 0.0f ||
+        std::abs(defenseSession.GetDefenseWarningRemaining() - 2.0f) > 0.001f ||
+        std::count(defenseSession.GetFeedbackEvents().begin(),
+            defenseSession.GetFeedbackEvents().end(),
+            BattleFeedbackEvent::GeneratorDestroyed) != 1) {
+        std::puts("FAIL: generator break did not start the warning and delayed shockwave");
+        return 1;
+    }
+    std::vector<std::string> shockwaveTargetIds;
+    for (const BattleProjectile& projectile : defenseSession.GetProjectiles())
+        shockwaveTargetIds.push_back(projectile.id);
+    int shockwaveExplosions = 0;
+    float lastExplosionDistance = -1.0f;
+    for (int step = 0; step < 30; ++step) {
+        defenseSession.Update(kStep, {}, 0.0f, 0.0f);
+        shockwaveExplosions += static_cast<int>(std::count(
+            defenseSession.GetFeedbackEvents().begin(),
+            defenseSession.GetFeedbackEvents().end(),
+            BattleFeedbackEvent::ProjectileExploded));
+        for (const BattleVisualEvent& event : defenseSession.GetVisualEvents()) {
+            if (event.effect != BattleVisualEffect::Explosion) continue;
+            const float distance = std::hypot(
+                event.position.x - DefenseLayout::kGeneratorPosition.x,
+                event.position.z - DefenseLayout::kGeneratorPosition.z);
+            if (lastExplosionDistance > distance + 0.1f) {
+                std::puts("FAIL: shockwave exploded a distant missile before a near one");
+                return 1;
+            }
+            lastExplosionDistance = distance;
+        }
+    }
+    if (shockwaveExplosions != static_cast<int>(shockwaveTargetIds.size()) ||
+        !defenseSession.GetProjectiles().empty() ||
+        defenseSession.GetDefenseShockwave().active) {
+        std::puts("FAIL: the shockwave did not explode each old missile once");
+        return 1;
+    }
+    GameInput missileAfterBreak{};
+    missileAfterBreak.practiceCommand = PracticeCommand::SingleMissile;
+    defenseSession.Update(kStep, missileAfterBreak, 0.0f, 0.0f);
+    if (defenseSession.GetProjectiles().size() != 1 ||
+        defenseSession.GetProjectiles().front().targetPosition.z !=
+            DefenseLayout::kBasePosition.z ||
+        std::count(defenseSession.GetFeedbackEvents().begin(),
+            defenseSession.GetFeedbackEvents().end(),
+            BattleFeedbackEvent::GeneratorDestroyed) != 0) {
+        std::puts("FAIL: new projectiles were blocked or the shield-break event repeated");
+        return 1;
+    }
+    if (defenseSession.GetDefenseState() != DefenseState::ShieldFading ||
+        defenseSession.GetBaseHitPoints() != 1 ||
+        defenseSession.GetDefenseBarrierOpacity() <= 0.0f ||
+        defenseSession.GetDefenseBarrierOpacity() >= 1.0f ||
+        defenseSession.GetDefenseWarningRemaining() <= 0.0f) {
+        std::puts("FAIL: Base was not protected during the barrier fade");
+        return 1;
+    }
+    for (int step = 0; step < 40 &&
+            defenseSession.GetDefenseState() != DefenseState::BaseExposed;
+            ++step) {
+        defenseSession.Update(kStep, {}, 0.0f, 0.0f);
+    }
+    if (defenseSession.GetDefenseState() != DefenseState::BaseExposed ||
+        defenseSession.IsDefenseBarrierActive() ||
+        defenseSession.GetDefenseBarrierOpacity() != 0.0f ||
+        defenseSession.GetDefenseWarningRemaining() <= 0.0f ||
+        !hasDefenseHitbox(BattleHitboxKind::Base) ||
+        hasDefenseHitbox(BattleHitboxKind::DefenseGenerator)) {
+        std::puts("FAIL: energy wall did not finish its one-second fade");
+        return 1;
+    }
+    GameInput baseMissile{};
+    baseMissile.practiceCommand = PracticeCommand::SingleMissile;
+    defenseSession.Update(kStep, baseMissile, 0.0f, 0.0f);
+    for (int step = 0; step < 1200 &&
+            defenseSession.GetBaseHitPoints() > 0; ++step) {
+        defenseSession.Update(kStep, {}, 0.0f, 0.0f);
+    }
+    if (defenseSession.GetBaseHitPoints() != 0 ||
+        defenseSession.GetPhase() != BattlePhase::Ready) {
+        std::puts("FAIL: exposed 1 HP Base or practice GameOver rule is incorrect");
+        return 1;
+    }
+    GameInput resetDefense{};
+    resetDefense.resetTarget.pressed = true;
+    defenseSession.Update(kStep, resetDefense, 0.0f, 0.0f);
+    if (defenseSession.GetDefenseState() != DefenseState::ShieldActive ||
+        defenseSession.GetGeneratorHitPoints() != 1 ||
+        defenseSession.GetBaseHitPoints() != 1 ||
+        defenseSession.GetDefenseBarrierOpacity() != 1.0f ||
+        defenseSession.GetDefenseWarningRemaining() != 0.0f) {
+        std::puts("FAIL: defense reset did not restore generator, Base and wall");
+        return 1;
+    }
+    FirstPersonGame bombTargetPlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession bombTargetSession(BattlePreviewKind::Practice,
+        bombTargetPlayer, {}, combat);
+    GameInput floatingBombs{};
+    floatingBombs.practiceCommand = PracticeCommand::FloatingBombs;
+    bombTargetSession.Update(kStep, floatingBombs, 0.0f, 0.0f);
+    int shieldBombExplosions = 0;
+    bool explosionAtWall = false;
+    for (int step = 0; step < 1200; ++step) {
+        bombTargetSession.Update(kStep, {}, 0.0f, 0.0f);
+        shieldBombExplosions += static_cast<int>(std::count(
+            bombTargetSession.GetFeedbackEvents().begin(),
+            bombTargetSession.GetFeedbackEvents().end(),
+            BattleFeedbackEvent::ProjectileExploded));
+        for (const BattleVisualEvent& event : bombTargetSession.GetVisualEvents()) {
+            explosionAtWall |= event.effect == BattleVisualEffect::Explosion &&
+                std::abs(event.position.z -
+                    (DefenseLayout::kWallZ + combat.projectile.bombRadius)) <
+                    0.1f;
+        }
+    }
+    if (shieldBombExplosions != 5 || !explosionAtWall ||
+        bombTargetSession.GetGeneratorHitPoints() !=
+            combat.enemy.generatorHitPoints ||
+        bombTargetSession.GetBaseHitPoints() !=
+            combat.enemy.baseHitPoints) {
+        std::puts("FAIL: weaving bombs did not explode harmlessly on the shield");
+        return 1;
+    }
+    static_assert(IsShieldBlockedBomb(BattleProjectileType::WeavingBomb));
+    static_assert(IsShieldBlockedBomb(BattleProjectileType::WeavingBaseAttackBomb));
+    static_assert(IsShieldBlockedBomb(BattleProjectileType::CrystalCube));
+    static_assert(!IsShieldBlockedBomb(BattleProjectileType::BaseAttackMissile));
+    static_assert(!IsShieldBlockedBomb(BattleProjectileType::CrystalSpike));
+    BattleCombatConfig fastBombCombat = defenseCombat;
+    fastBombCombat.projectile.bombSpeed = 5000.0f;
+    FirstPersonGame fastBombPlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession fastBombSession(BattlePreviewKind::Practice,
+        fastBombPlayer, {}, fastBombCombat);
+    GameInput breakWithMissile{};
+    breakWithMissile.practiceCommand = PracticeCommand::SingleMissile;
+    fastBombSession.Update(kStep, breakWithMissile, 0.0f, 0.0f);
+    for (int step = 0; step < 900 &&
+            fastBombSession.GetDefenseState() == DefenseState::ShieldActive;
+            ++step) {
+        fastBombSession.Update(kStep, {}, 0.0f, 0.0f);
+    }
+    GameInput fastBombCommand{};
+    fastBombCommand.practiceCommand = PracticeCommand::FloatingBombs;
+    fastBombSession.Update(kStep, fastBombCommand, 0.0f, 0.0f);
+    if (fastBombSession.GetDefenseState() != DefenseState::ShieldFading ||
+        fastBombSession.GetBaseHitPoints() != 1 ||
+        !fastBombSession.GetProjectiles().empty() ||
+        std::count(fastBombSession.GetFeedbackEvents().begin(),
+            fastBombSession.GetFeedbackEvents().end(),
+            BattleFeedbackEvent::ProjectileExploded) != 1) {
+        std::puts("FAIL: a high-speed bomb crossed the fading shield");
+        return 1;
+    }
+    for (int step = 0; step < 65 &&
+            fastBombSession.GetDefenseState() != DefenseState::BaseExposed;
+            ++step) {
+        fastBombSession.Update(kStep, {}, 0.0f, 0.0f);
+    }
+    if (fastBombSession.GetDefenseState() != DefenseState::BaseExposed ||
+        fastBombSession.GetBaseHitPoints() != 1) {
+        std::puts("FAIL: shield fade did not protect the Base from bombs");
+        return 1;
+    }
+    fastBombSession.Update(kStep, fastBombCommand, 0.0f, 0.0f);
+    if (fastBombSession.GetBaseHitPoints() != 0) {
+        std::puts("FAIL: an exposed Base was not hit by a fast bomb");
+        return 1;
+    }
+    BattleCombatConfig offLaneCombat = combat;
+    offLaneCombat.enemy.deploymentMinimumX = -24.0f;
+    offLaneCombat.enemy.deploymentMaximumX = 8.0f;
+    offLaneCombat.enemy.bomberMinimumMoveSpeed = 0.001f;
+    offLaneCombat.enemy.bomberMaximumMoveSpeed = 0.001f;
+    offLaneCombat.enemy.bomberInitialFireDelay = 0.0f;
+    offLaneCombat.enemy.bomberFireCooldown = 100.0f;
+    FirstPersonGame offLanePlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession offLaneSession(BattlePreviewKind::Practice,
+        offLanePlayer, {}, offLaneCombat);
+    GameInput spawnBomber{};
+    spawnBomber.practiceCommand = PracticeCommand::Bomber;
+    offLaneSession.Update(kStep, spawnBomber, 0.0f, 0.0f);
+    bool sawOffLaneBomb = false;
+    bool offLaneBombFinished = false;
+    for (int step = 0; step < 1600; ++step) {
+        offLaneSession.Update(kStep, {}, 0.0f, 0.0f);
+        for (const BattleProjectile& projectile :
+                offLaneSession.GetProjectiles()) {
+            if (projectile.type != BattleProjectileType::WeavingBomb)
+                continue;
+            sawOffLaneBomb = true;
+            if (projectile.direction.x != 0.0f ||
+                projectile.direction.y != 0.0f ||
+                projectile.direction.z != -1.0f ||
+                projectile.forwardPosition.x > -3.5f) {
+                std::printf("FAIL: Bomber bomb aimed at the defense generator (x=%.3f, dir=%.3f/%.3f/%.3f)\n",
+                    projectile.forwardPosition.x, projectile.direction.x,
+                    projectile.direction.y, projectile.direction.z);
+                return 1;
+            }
+        }
+        offLaneBombFinished |= sawOffLaneBomb &&
+            offLaneSession.GetProjectiles().empty();
+    }
+    if (!sawOffLaneBomb || !offLaneBombFinished ||
+        offLaneSession.GetGeneratorHitPoints() !=
+            combat.enemy.generatorHitPoints) {
+        std::puts("FAIL: off-lane Bomber bomb damaged the small generator");
         return 1;
     }
     FirstPersonGame countdownPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
@@ -625,7 +1179,8 @@ int main(int argc, char** argv) {
     }
     bool droppedBomb = false;
     bool bombMovedLaterally = false;
-    bool bombStayedAtCombatHeight = true;
+    bool bombStayedInFlightBand = true;
+    bool bombFlewStraight = true;
     bool bombHitboxMatched = false;
     for (int step = 0; step < 900 &&
             bomberSession.GetPhase() == BattlePhase::Playing; ++step) {
@@ -640,14 +1195,18 @@ int main(int argc, char** argv) {
             }
             bombMovedLaterally |= std::abs(projectile.position.x -
                 projectile.forwardPosition.x) > 0.1f;
-            bombStayedAtCombatHeight &= projectile.position.y >=
-                combat.enemy.combatHeightMinimum && projectile.position.y <=
+            bombStayedInFlightBand &= projectile.position.y >=
+                combat.enemy.combatHeightMinimum &&
+                projectile.position.y <=
                 combat.enemy.combatHeightMaximum;
+            bombFlewStraight &= projectile.direction.x == 0.0f &&
+                projectile.direction.y == 0.0f &&
+                projectile.direction.z == -1.0f;
         }
     }
     if (!droppedBomb || !bombMovedLaterally || !bombHitboxMatched ||
-        !bombStayedAtCombatHeight) {
-        std::puts("FAIL: Bomber bomb did not move laterally at combat height");
+        !bombStayedInFlightBand || !bombFlewStraight) {
+        std::puts("FAIL: Bomber bomb did not fly forward with lateral oscillation");
         return 1;
     }
     FirstPersonGame aimPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
@@ -713,9 +1272,15 @@ int main(int argc, char** argv) {
         for (const BattleProjectile& projectile :
                 crystalSession.GetProjectiles()) {
             if (projectile.type == BattleProjectileType::CrystalSpike &&
-                projectile.position.y >= crystalCombat.enemy.combatHeightMinimum &&
+                projectile.definition.flightRule ==
+                    ProjectileFlightRule::StraightLine &&
+                projectile.definition.speed ==
+                    crystalCombat.projectile.crystalSpikeSpeed &&
+                projectile.position.y >=
+                    crystalCombat.enemy.combatHeightMinimum &&
                 projectile.position.y <= crystalCombat.enemy.combatHeightMaximum &&
-                std::abs(projectile.direction.y) < 0.00001f) {
+                projectile.direction.y == 0.0f &&
+                projectile.direction.z < 0.0f) {
                 launchedFromSlot = true;
                 for (const BattleHitbox& hitbox : crystalSession.GetHitboxes()) {
                     if (hitbox.id == projectile.id &&
@@ -727,7 +1292,7 @@ int main(int argc, char** argv) {
         }
     }
     if (!launchedFromSlot || !spikeHitboxMatched) {
-        std::puts("FAIL: Boss crystal did not follow original horizontal projectile flight");
+        std::puts("FAIL: Boss Spike did not launch on a horizontal path");
         return 1;
     }
     BattleCombatConfig cubeCombat = crystalCombat;
@@ -740,13 +1305,22 @@ int main(int argc, char** argv) {
         {}, cubeCombat);
     cubeSession.Start(true);
     bool cubeHitboxMatched = false;
-    for (int step = 0; step < 180 && !cubeHitboxMatched; ++step) {
+    bool cubeOscillated = false;
+    for (int step = 0; step < 180; ++step) {
         cubeSession.Update(kStep, {}, 0.0f, 0.0f);
         for (const BattleProjectile& projectile : cubeSession.GetProjectiles()) {
             if (projectile.type != BattleProjectileType::CrystalCube ||
-                projectile.position.y < cubeCombat.enemy.combatHeightMinimum ||
+                projectile.definition.flightRule !=
+                    ProjectileFlightRule::Weaving ||
+                projectile.definition.speed !=
+                    cubeCombat.projectile.crystalCubeSpeed ||
+                projectile.position.y <
+                    cubeCombat.enemy.combatHeightMinimum ||
                 projectile.position.y > cubeCombat.enemy.combatHeightMaximum ||
-                std::abs(projectile.direction.y) > 0.00001f) continue;
+                projectile.direction.y != 0.0f ||
+                projectile.direction.z >= 0.0f) continue;
+            cubeOscillated |= std::abs(projectile.position.x -
+                projectile.forwardPosition.x) > 0.1f;
             for (const BattleHitbox& hitbox : cubeSession.GetHitboxes()) {
                 if (hitbox.id == projectile.id &&
                     std::abs(hitbox.radius -
@@ -755,8 +1329,59 @@ int main(int argc, char** argv) {
             }
         }
     }
-    if (!cubeHitboxMatched) {
-        std::puts("FAIL: crystal cube center, altitude or collision radius");
+    if (!cubeHitboxMatched || !cubeOscillated) {
+        std::puts("FAIL: Boss Cube altitude, hitbox or lateral oscillation");
+        return 1;
+    }
+    FirstPersonGame cubeWallPlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession cubeWallSession(BattlePreviewKind::Boss, cubeWallPlayer,
+        {}, cubeCombat);
+    cubeWallSession.Start(true);
+    bool sawCubeProjectile = false;
+    bool cubeExplodedAtWall = false;
+    for (int step = 0; step < 1500 && !cubeExplodedAtWall; ++step) {
+        cubeWallSession.Update(kStep, {}, 0.0f, 0.0f);
+        sawCubeProjectile |= std::any_of(
+            cubeWallSession.GetProjectiles().begin(),
+            cubeWallSession.GetProjectiles().end(),
+            [](const BattleProjectile& projectile) {
+                return projectile.type == BattleProjectileType::CrystalCube;
+            });
+        for (const BattleVisualEvent& event : cubeWallSession.GetVisualEvents()) {
+            cubeExplodedAtWall |= event.effect == BattleVisualEffect::Explosion &&
+                std::abs(event.position.z -
+                    (DefenseLayout::kWallZ + cubeCombat.projectile.crystalCubeRadius)) <
+                    0.1f;
+        }
+    }
+    if (!sawCubeProjectile || !cubeExplodedAtWall ||
+        cubeWallSession.GetGeneratorHitPoints() !=
+            cubeCombat.enemy.generatorHitPoints) {
+        std::puts("FAIL: Boss Crystal Cube did not explode harmlessly on the shield");
+        return 1;
+    }
+    FirstPersonGame generatorCrystalPlayer(GameConfig{},
+        {20.0f, 5.85f, 0.0f}, std::vector<FirstPersonTarget>{});
+    CombatSession generatorCrystalSession(BattlePreviewKind::Boss,
+        generatorCrystalPlayer, {}, crystalCombat);
+    generatorCrystalSession.Start(true);
+    bool generatorCrystalLaunched = false;
+    for (int step = 0; step < 1500 &&
+            generatorCrystalSession.GetGeneratorHitPoints() ==
+                crystalCombat.enemy.generatorHitPoints; ++step) {
+        generatorCrystalSession.Update(kStep, {}, 0.0f, 0.0f);
+        generatorCrystalLaunched |= std::any_of(
+            generatorCrystalSession.GetProjectiles().begin(),
+            generatorCrystalSession.GetProjectiles().end(),
+            [](const BattleProjectile& projectile) {
+                return projectile.type == BattleProjectileType::CrystalSpike;
+            });
+    }
+    if (!generatorCrystalLaunched ||
+        generatorCrystalSession.GetGeneratorHitPoints() ==
+            crystalCombat.enemy.generatorHitPoints) {
+        std::puts("FAIL: Boss crystal never reached the defense generator");
         return 1;
     }
     FirstPersonGame attackPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
@@ -781,7 +1406,9 @@ int main(int argc, char** argv) {
         }
     }
     attackSession.Reset();
-    if (!activeBossHitbox || !attackSession.GetHitboxes().empty()) {
+    const auto resetHitboxes = attackSession.GetHitboxes();
+    if (!activeBossHitbox || resetHitboxes.size() != 1 ||
+        resetHitboxes.front().kind != BattleHitboxKind::DefenseGenerator) {
         std::puts("FAIL: active Boss hitbox or reset overlay state");
         return 1;
     }

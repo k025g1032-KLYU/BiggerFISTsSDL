@@ -171,7 +171,7 @@ constexpr std::array<std::pair<std::string_view, float ProjectileCombatConfig::*
         {"crystalCubeOscillationAmplitude", &ProjectileCombatConfig::crystalCubeOscillationAmplitude},
         {"crystalCubeOscillationFrequency", &ProjectileCombatConfig::crystalCubeOscillationFrequency},
     }};
-constexpr std::array<std::pair<std::string_view, float BossCombatConfig::*>, 145>
+constexpr std::array<std::pair<std::string_view, float BossCombatConfig::*>, 157>
     kBossFields{{
         {"poseBlendSpeed", &BossCombatConfig::poseBlendSpeed},
         {"cruisePoseBlendSpeed", &BossCombatConfig::cruisePoseBlendSpeed},
@@ -225,22 +225,28 @@ constexpr std::array<std::pair<std::string_view, float BossCombatConfig::*>, 145
         {"boxerRocketDodgeDuration", &BossCombatConfig::boxerRocketDodgeDuration},
         {"boxerRocketDodgeSpeed", &BossCombatConfig::boxerRocketDodgeSpeed},
         {"boxerRocketDodgeCooldown", &BossCombatConfig::boxerRocketDodgeCooldown},
+        {"boxerPunchDodgeDelay", &BossCombatConfig::boxerPunchDodgeDelay},
+        {"boxerPostDodgeAttackProgress", &BossCombatConfig::boxerPostDodgeAttackProgress},
         {"spreadPressureDistance", &BossCombatConfig::spreadPressureDistance},
         {"spreadPressureRearmDistance", &BossCombatConfig::spreadPressureRearmDistance},
         {"spreadPressureDuration", &BossCombatConfig::spreadPressureDuration},
         {"spreadPressureDecaySpeed", &BossCombatConfig::spreadPressureDecaySpeed},
         {"spreadPressureRetreatSpeed", &BossCombatConfig::spreadPressureRetreatSpeed},
+        {"spreadHitPressureWindow", &BossCombatConfig::spreadHitPressureWindow},
+        {"spreadRepositionCooldown", &BossCombatConfig::spreadRepositionCooldown},
+        {"spreadRepositionDistance", &BossCombatConfig::spreadRepositionDistance},
+        {"spreadRepositionDuration", &BossCombatConfig::spreadRepositionDuration},
         {"spreadBurstCooldown", &BossCombatConfig::spreadBurstCooldown},
         {"crystalSpikeInitialDelay", &BossCombatConfig::crystalSpikeInitialDelay},
         {"crystalSpikeInterval", &BossCombatConfig::crystalSpikeInterval},
         {"crystalCubeInitialDelay", &BossCombatConfig::crystalCubeInitialDelay},
         {"crystalCubeInterval", &BossCombatConfig::crystalCubeInterval},
-        {"crystalLaunchDuration", &BossCombatConfig::crystalLaunchDuration},
+        {"crystalLaunchSpeed", &BossCombatConfig::crystalLaunchSpeed},
         {"crystalReloadDuration", &BossCombatConfig::crystalReloadDuration},
         {"crystalHaloRadius", &BossCombatConfig::crystalHaloRadius},
         {"crystalHaloBackOffset", &BossCombatConfig::crystalHaloBackOffset},
         {"crystalHaloRotationSpeed", &BossCombatConfig::crystalHaloRotationSpeed},
-        {"crystalLaunchHeight", &BossCombatConfig::crystalLaunchHeight},
+        {"crystalExitWorldY", &BossCombatConfig::crystalExitWorldY},
         {"crystalRemoteSpawnMargin", &BossCombatConfig::crystalRemoteSpawnMargin},
         {"chargePrepareDuration", &BossCombatConfig::chargePrepareDuration},
         {"chargeSpeed", &BossCombatConfig::chargeSpeed},
@@ -280,14 +286,18 @@ constexpr std::array<std::pair<std::string_view, float BossCombatConfig::*>, 145
         {"boxerStrikeOffset", &BossCombatConfig::boxerStrikeOffset},
         {"boxerStrikePullbackDistance", &BossCombatConfig::boxerStrikePullbackDistance},
         {"needleTipOffset", &BossCombatConfig::needleTipOffset},
+        {"needleComboTipOffset", &BossCombatConfig::needleComboTipOffset},
         {"needleStrikeRadius", &BossCombatConfig::needleStrikeRadius},
         {"needleWindupDuration", &BossCombatConfig::needleWindupDuration},
         {"needlePullbackDistance", &BossCombatConfig::needlePullbackDistance},
         {"needleDashSpeed", &BossCombatConfig::needleDashSpeed},
+        {"needleTrackingLockDistance", &BossCombatConfig::needleTrackingLockDistance},
         {"needleFrontDistance", &BossCombatConfig::needleFrontDistance},
         {"needleStrikeDuration", &BossCombatConfig::needleStrikeDuration},
         {"needleStrikeOffset", &BossCombatConfig::needleStrikeOffset},
         {"needleStrikePauseDuration", &BossCombatConfig::needleStrikePauseDuration},
+        {"needleComboRepeatCheckInterval", &BossCombatConfig::needleComboRepeatCheckInterval},
+        {"needleComboRepeatChance", &BossCombatConfig::needleComboRepeatChance},
         {"barrageFlightHeightOffset", &BossCombatConfig::barrageFlightHeightOffset},
         {"barrageDeploymentZ", &BossCombatConfig::barrageDeploymentZ},
         {"barrageTurnUpDuration", &BossCombatConfig::barrageTurnUpDuration},
@@ -301,12 +311,14 @@ constexpr std::array<std::pair<std::string_view, float BossCombatConfig::*>, 145
         {"barrageChargeTransitionDuration", &BossCombatConfig::barrageChargeTransitionDuration},
         {"spreadWindupDuration", &BossCombatConfig::spreadWindupDuration},
         {"spreadSpinDuration", &BossCombatConfig::spreadSpinDuration},
+        {"spreadRecoveryDuration", &BossCombatConfig::spreadRecoveryDuration},
+        {"spreadRotationCount", &BossCombatConfig::spreadRotationCount},
         {"spreadBurstRadius", &BossCombatConfig::spreadBurstRadius},
         {"punchKnockbackDistance", &BossCombatConfig::punchKnockbackDistance},
         {"rocketKnockbackDistance", &BossCombatConfig::rocketKnockbackDistance},
         {"lightKnockbackDuration", &BossCombatConfig::lightKnockbackDuration},
-        {"ultimateStaggerDuration", &BossCombatConfig::ultimateStaggerDuration},
-        {"ultimateWallImpactPauseDuration", &BossCombatConfig::ultimateWallImpactPauseDuration},
+        {"ultimateKnockdownPauseDuration", &BossCombatConfig::ultimateKnockdownPauseDuration},
+        {"ultimateGetUpDuration", &BossCombatConfig::ultimateGetUpDuration},
         {"defeatLaunchHorizontalSpeed", &BossCombatConfig::defeatLaunchHorizontalSpeed},
         {"defeatLaunchUpwardSpeed", &BossCombatConfig::defeatLaunchUpwardSpeed},
         {"defeatGravity", &BossCombatConfig::defeatGravity},
@@ -319,17 +331,19 @@ constexpr std::array<std::pair<std::string_view, float BossCombatConfig::*>, 145
         {"defeatRotationYSpeed", &BossCombatConfig::defeatRotationYSpeed},
         {"defeatRotationZSpeed", &BossCombatConfig::defeatRotationZSpeed},
     }};
-constexpr std::array<std::pair<std::string_view, int EnemyCombatConfig::*>, 2>
+constexpr std::array<std::pair<std::string_view, int EnemyCombatConfig::*>, 3>
     kEnemyIntegers{{
+        {"generatorHitPoints", &EnemyCombatConfig::generatorHitPoints},
+        {"day2GeneratorHitPoints", &EnemyCombatConfig::day2GeneratorHitPoints},
         {"baseHitPoints", &EnemyCombatConfig::baseHitPoints},
-        {"day2BaseHitPoints", &EnemyCombatConfig::day2BaseHitPoints},
     }};
-constexpr std::array<std::pair<std::string_view, int BossCombatConfig::*>, 4>
+constexpr std::array<std::pair<std::string_view, int BossCombatConfig::*>, 5>
     kBossIntegers{{
         {"coreHitPoints", &BossCombatConfig::coreHitPoints},
         {"ultimateDamage", &BossCombatConfig::ultimateDamage},
         {"cruiseMaximumRetargetCount", &BossCombatConfig::cruiseMaximumRetargetCount},
         {"chargeSequenceCount", &BossCombatConfig::chargeSequenceCount},
+        {"spreadHitPressureCount", &BossCombatConfig::spreadHitPressureCount},
     }};
 }
 
@@ -369,7 +383,9 @@ bool LoadBattleCombatConfig(const std::filesystem::path& directory,
         parsed.boss.boxerDesiredDistance <=
             parsed.boss.boxerStrikeStartDistance ||
         parsed.boss.boxerClosingStepMaximumDistance <=
-            parsed.boss.boxerStrikeStartDistance) {
+            parsed.boss.boxerStrikeStartDistance ||
+        parsed.boss.needleTrackingLockDistance <=
+            parsed.boss.needleFrontDistance) {
         error = "Invalid Boss distance thresholds in '" +
             ToUtf8(directory / "boss-combat.cfg") + "'";
         return false;
@@ -377,8 +393,17 @@ bool LoadBattleCombatConfig(const std::filesystem::path& directory,
     if (parsed.boss.idleNoActionRetryInterval >
             parsed.boss.idleDecisionInterval ||
         parsed.boss.cruiseMinimumLandingPlayerDistance <= 0.0f ||
-        parsed.boss.rocketDodgeDirectionDotThreshold > 1.0f) {
+        parsed.boss.rocketDodgeDirectionDotThreshold > 1.0f ||
+        parsed.boss.needleComboRepeatChance > 1.0f ||
+        parsed.boss.boxerPostDodgeAttackProgress > 1.0f ||
+        parsed.boss.spreadHitPressureCount < 1) {
         error = "Invalid Boss action or cruise timing in '" +
+            ToUtf8(directory / "boss-combat.cfg") + "'";
+        return false;
+    }
+    if (parsed.boss.crystalExitWorldY <=
+        parsed.boss.hoverHeight + parsed.boss.crystalHaloRadius) {
+        error = "Crystal exit height must exceed the halo in '" +
             ToUtf8(directory / "boss-combat.cfg") + "'";
         return false;
     }

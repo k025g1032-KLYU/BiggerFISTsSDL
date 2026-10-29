@@ -24,6 +24,9 @@ public:
     void SetResearchInstituteCollisionEnabled(bool enabled) {
         researchInstituteCollisionEnabled_ = enabled;
     }
+    void SetBattlefieldMinimumZ(float minimumZ) {
+        battlefieldMinimumZ_ = minimumZ;
+    }
 
     const Vector3& GetPosition() const { return position_; }
     const Vector3& GetPreviousPosition() const { return previousPosition_; }
@@ -54,6 +57,7 @@ private:
     float impactInitialSpeed_ = 0.0f;
     float impactDuration_ = 0.0f;
     bool researchInstituteCollisionEnabled_ = false;
+    float battlefieldMinimumZ_ = -16.0f;
     PlayerDodgeState dodgeState_ = PlayerDodgeState::Ready;
     Vector3 dodgeDirection_{0.0f, 0.0f, 1.0f};
     float dodgeTimer_ = 0.0f;

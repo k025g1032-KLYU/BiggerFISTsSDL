@@ -4,12 +4,13 @@
 #include "Math/MathTypes.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 enum class BossMode {
     Entrance, Cruise, Idle, Charge, Boxer, NeedleCombo, FullBarrage,
-    SpreadCounter, Defeating, Defeated
+    SpreadCounter, UltimateKnockdown, UltimateRecovering, Defeating, Defeated
 };
 
 enum class BossNeedlePose { Cruise, Spread, NeedleStrike, ChargeForm };
@@ -38,6 +39,7 @@ struct BossCrystalSlot {
 };
 
 struct BossPlayerThreat {
+    std::array<bool, 2> isPunchCharged{};
     std::array<bool, 2> isRocketCharged{};
     std::array<bool, 2> isChargedRocketAimedAtCore{};
     bool hasIncomingRocketPunch = false;
@@ -67,7 +69,7 @@ public:
         const Vector3& playerPosition, const BossPlayerThreat& threat = {});
     bool ReceiveHit(int damage);
     void ApplyKnockback(const Vector3& impactPosition, float distance);
-    void BeginUltimateWallCarry(const Vector3& direction, float speed);
+    void BeginUltimateKnockdown(const Vector3& direction);
     void SetDefeatLaunchDirection(const Vector3& direction);
     bool RegisterNeedleStrikeHit(std::uint64_t attackId);
     bool RegisterChargeTipHit(std::uint64_t attackId);
@@ -80,10 +82,14 @@ public:
     const Vector3& GetPosition() const { return position_; }
     const Vector3& GetPreviousPosition() const { return previousPosition_; }
     const Vector3& GetChargeDirection() const { return chargeDirection_; }
+    const Vector3& GetNeedleComboDirection() const { return needleVisualDirection_; }
     int GetHitPoints() const { return hitPoints_; }
     int GetMaximumHitPoints() const { return config_.coreHitPoints; }
     bool IsDefeated() const { return mode_ == BossMode::Defeated; }
-    bool IsUltimateWallCarryActive() const { return ultimateWallCarryActive_; }
+    bool IsUltimateKnockedDown() const {
+        return mode_ == BossMode::UltimateKnockdown ||
+            mode_ == BossMode::UltimateRecovering;
+    }
     float GetModeTime() const { return modeTime_; }
     bool IsRocketDodging() const { return rocketDodgeTimer_ > 0.0f; }
     bool DidBeginRocketDodgeThisStep() const { return beganRocketDodgeThisStep_; }
@@ -107,6 +113,9 @@ public:
     float GetCoreHitFlashRemaining() const { return coreHitFlashRemaining_; }
     BossVisualPose GetVisualPose() const;
     BossVisualPose GetInterpolatedVisualPose(float alpha) const;
+    void SetBattlefieldMinimumZ(float minimumZ) {
+        battlefieldMinimumZ_ = minimumZ;
+    }
 
 private:
     enum class ChargePhase { Preparing, Charging, Impact, WallImpact };
@@ -116,7 +125,10 @@ private:
         Firing, ChargeTransition };
     enum class CruisePhase { TakingOff, Flying, Landing };
     enum class BoxerPhase { Approaching, EntryWindup, EntryDashing,
-        Orbiting, ClosingStep, WindingUp, Holding, Striking, Recovering };
+        Orbiting, ClosingStep, WindingUp, Holding, Striking, Recovering,
+        Evading };
+    enum class SpreadCounterPhase { Inactive, Repositioning, Spinning,
+        Recovering };
     float NextBehaviorRandom();
     void ChooseIdleAction(const Vector3& playerPosition, float playerDistance);
     void BeginCruise(const Vector3& playerPosition);
@@ -128,13 +140,16 @@ private:
     void UpdateCrystals(float seconds, std::vector<BossAttackEvent>& attacks);
     bool BeginCrystalLaunch(bool spike);
     bool UpdateRocketDodge(float seconds, const Vector3& playerPosition,
-        const BossPlayerThreat& threat);
+        const BossPlayerThreat& threat, bool punchChargeBegan);
+    bool BeginSpreadCounter(const Vector3& playerPosition);
     BossVisualPose CalculateTargetVisualPose() const;
     void UpdateVisualPose(float seconds);
     void InitializeNeedleVisual(const Vector3& playerPosition);
+    void UpdateNeedleVisualAnchors();
+    void TranslateNeedleVisual(const Vector3& movement);
+    Vector3 GetNeedleComboTipPosition(std::size_t index) const;
     void UpdateDefeat(float seconds);
     void UpdateKnockback(float seconds);
-    void UpdateUltimateWallCarry(float seconds);
     bool MoveWithinBattlefield(const Vector3& direction, float distance);
 
     BossCombatConfig config_;
@@ -166,10 +181,10 @@ private:
     float knockbackRemaining_ = 0.0f;
     float knockbackDuration_ = 0.0f;
     float staggerRemaining_ = 0.0f;
-    Vector3 ultimateWallCarryDirection_{0.0f, 0.0f, 1.0f};
-    float ultimateWallCarrySpeed_ = 0.0f;
-    bool ultimateWallCarryActive_ = false;
-    float ultimateWallImpactPauseRemaining_ = 0.0f;
+    float ultimateRecoveryTime_ = 0.0f;
+    float ultimateRecoveryStartY_ = 0.0f;
+    float ultimateRecoveryStartPitch_ = 0.0f;
+    Vector3 ultimateRecoveryStartRotation_{};
     std::uint32_t behaviorRandomState_ = 0x6d2b79f5u;
     BossMode lastIdleAction_ = BossMode::Entrance;
     float boxerCooldown_ = 0.0f;
@@ -196,13 +211,21 @@ private:
     Vector3 boxerVisualDirection_{};
     float boxerEntryDashDistance_ = 0.0f;
     float boxerClosingStepCooldown_ = 0.0f;
+    float boxerOrbitSide_ = 1.0f;
+    float boxerPunchDodgeTimer_ = 0.0f;
+    bool boxerPunchDodgePending_ = false;
+    std::array<bool, 2> wasPlayerPunchCharged_{};
     bool usedBoxerEntryDash_ = false;
     bool boxerCombatStarted_ = false;
     Vector3 boxerEntryDirection_{};
     bool needleDashComplete_ = false;
+    bool needleDashDirectionLocked_ = false;
+    float needleDashRemaining_ = 0.0f;
     bool needleVisualInitialized_ = false;
     Vector3 needleVisualDirection_{};
     Vector3 needleVisualTarget_{};
+    std::array<Vector3, 3> needleVisualLocalStart_{};
+    std::array<Vector3, 3> needleVisualLocalRotation_{};
     std::array<Vector3, 3> needleVisualStart_{};
     std::array<Vector3, 3> needleVisualPullback_{};
     std::array<Vector3, 3> needleVisualCurrent_{};
@@ -222,6 +245,8 @@ private:
     bool attackRegistered_ = false;
     bool needleComboPending_ = false;
     bool needleComboUsed_ = false;
+    float needleComboRepeatCheckTimer_ = 0.0f;
+    std::uint32_t needleComboRandomState_ = 0x9e3779b9u;
     bool fullBarragePending_ = false;
     bool fullBarrageUsed_ = false;
     bool fullBarrageDamageLocked_ = false;
@@ -229,7 +254,13 @@ private:
     float idleStrafeSide_ = 1.0f;
     float spreadPressureTimer_ = 0.0f;
     float spreadCooldown_ = 0.0f;
-    bool spreadPressureArmed_ = true;
+    float spreadRepositionCooldown_ = 0.0f;
+    float spreadHitPressureTimer_ = 0.0f;
+    int spreadHitPressureCount_ = 0;
+    SpreadCounterPhase spreadCounterPhase_ = SpreadCounterPhase::Inactive;
+    float spreadCounterTime_ = 0.0f;
+    Vector3 spreadCounterDirection_{};
+    bool spreadPressureArmed_ = false;
     float crystalSpikeTimer_ = 0.0f;
     float crystalCubeTimer_ = 0.0f;
     std::array<float, 2> chargedRocketAimTimers_{};
@@ -256,4 +287,5 @@ private:
     std::array<BossPartPose, 3> spreadStartCones_{};
     Vector3 visualCoreRotation_{};
     BossVisualPose previousVisualPose_{};
+    float battlefieldMinimumZ_ = -16.0f;
 };

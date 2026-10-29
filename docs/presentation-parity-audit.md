@@ -179,17 +179,22 @@
 - Full Barrage's movement and attack order now follows the source sequence.
   Exact visual alignment of the Boss parts and crystal effects still needs
   corresponding frames from the running original executable.
-- Needle Combo collision now uses the active cone's fixed-step world root plus
-  the original 2.2-unit forward tip offset. The former short, centered strike
-  path differed from that root by about 16.3 world units at the first strike.
-  The previous tip remains continuous across the three strike windows; the
-  finisher sweeps toward the original Boss-forward target on the next fixed
-  update. The third strike switches to ChargeForm before rendering, matching
-  the original post-hit transition. `BattleBossTests` checks the active tip
-  against the cone pose and checks sweep continuity across strike IDs. Debug
-  and Release each passed all 25 CTests and the 720-frame Needle GPU replay.
-  The tick-650 screenshot still has the Tutorial board in front of the Boss;
-  an unobstructed original/SDL frame comparison remains outstanding.
+- Needle Combo's three pulled-back cones now retain local Boss attachment
+  through dash translation and turning. The 0.65-second windup, 3.25-unit
+  pullback, 24-unit/s dash, three 0.20-second strikes, 0.18-second pauses,
+  first-miss Boxer cancellation, and final impact remain unchanged. This is
+  an intentional presentation correction to a problem also present in the
+  original. Each new strike sweep starts at that cone's current tip rather
+  than connecting two different cones through an invisible segment. The
+  Combo tip uses the OBJ's 6.4-unit local tip, transformed by its part and
+  Boss rotations; Boxer keeps its separate original 2.2-unit hit offset.
+  `BattleBossTests` covers the turning dash, pullback midpoint, tip alignment,
+  short per-tick sweeps, knockback, cancellation, and reset. Debug and Release
+  each passed 27/27 CTests. Both configurations passed the Boss GPU smoke test
+  and a 720-frame fixed replay. The Boss preview now accepts C after its
+  entrance, allowing an unobstructed SDL capture of Needle Combo; the earlier
+  full-game captures at tick 610 and 650 have the Tutorial board partly in
+  front of the Boss. Matching original/SDL visual comparison remains open.
 
 - Boxer collision now follows the active cone's pullback/strike position and
   points its 2.2-unit tip toward the strike target. The first strike test

@@ -1,7 +1,9 @@
 #include "Gameplay/Combat/CombatSession.h"
 
 #include "Collision/Collision.h"
+#include "Gameplay/Combat/BattleProjectileMotion.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
+#include "World/DefenseLayout.h"
 
 #include <algorithm>
 #include <array>
@@ -12,12 +14,17 @@
 #include <utility>
 
 namespace {
-constexpr float kBaseRadius = 7.0f;
-constexpr Vector3 kBasePosition{0.0f, 0.0f, -16.0f};
 constexpr std::string_view kBossTargetId = "target_boss_core";
 constexpr float kEnemyPatternSpawnInterval = 0.35f;
 constexpr float kProjectilePatternSpawnInterval = 0.45f;
 constexpr float kEnemyAttackDelayOffset = 0.45f;
+constexpr float kDefenseWarningDuration = 2.0f;
+
+Vector3 PositionAtTime(const Vector3& start, const Vector3& end, float time) {
+    return {start.x + (end.x - start.x) * time,
+        start.y + (end.y - start.y) * time,
+        start.z + (end.z - start.z) * time};
+}
 
 const char* PracticePatternName(PracticeCommand command) {
     switch (command) {
@@ -28,9 +35,9 @@ const char* PracticePatternName(PracticeCommand command) {
     case PracticeCommand::Bombers: return "BOMBER TEST";
     case PracticeCommand::ChargeUnits: return "CHARGE UNIT TEST";
     case PracticeCommand::MixedEnemies: return "MIXED ENEMY TEST";
-    case PracticeCommand::SingleMissile: return "SINGLE MISSILE";
-    case PracticeCommand::MissileLine: return "MISSILE LINE";
-    case PracticeCommand::FloatingBombs: return "FLOATING BOMBS";
+    case PracticeCommand::SingleMissile: return "SINGLE BAM";
+    case PracticeCommand::MissileLine: return "BAM LINE";
+    case PracticeCommand::FloatingBombs: return "WEAVING BOMBS";
     case PracticeCommand::MixedProjectiles: return "MIXED PROJECTILES";
     default: return "NONE";
     }
@@ -51,9 +58,9 @@ const char* EnemyPatternName(PracticeCommand command) {
 
 const char* ProjectilePatternName(PracticeCommand command) {
     switch (command) {
-    case PracticeCommand::SingleMissile: return "Single Missile";
-    case PracticeCommand::MissileLine: return "Missile Line";
-    case PracticeCommand::FloatingBombs: return "Floating Bombs";
+    case PracticeCommand::SingleMissile: return "Single BAM";
+    case PracticeCommand::MissileLine: return "BAM Line";
+    case PracticeCommand::FloatingBombs: return "Weaving Bombs";
     case PracticeCommand::MixedProjectiles: return "Mixed";
     default: return "None";
     }
@@ -68,6 +75,10 @@ CombatSession::CombatSession(BattlePreviewKind kind, FirstPersonGame& player,
     player_.EnableUltimate(kind_ != BattlePreviewKind::None);
     player_.EnableBaseCollision(kind_ != BattlePreviewKind::None);
     Reset();
+}
+
+void CombatSession::SetEncounterConfig(EncounterConfig config) {
+    director_.SetConfig(std::move(config));
 }
 
 void CombatSession::Reset() {
@@ -91,9 +102,17 @@ void CombatSession::Reset() {
     activeBossAttacks_.clear();
     director_.Reset();
     random_.seed(0xB16F157u);
-    baseHitPoints_ = kind_ == BattlePreviewKind::Day2
-        ? config_.enemy.day2BaseHitPoints : config_.enemy.baseHitPoints;
+    generatorHitPoints_ = kind_ == BattlePreviewKind::Day2
+        ? config_.enemy.day2GeneratorHitPoints
+        : config_.enemy.generatorHitPoints;
+    generatorMaximumHitPoints_ = generatorHitPoints_;
+    baseHitPoints_ = config_.enemy.baseHitPoints;
     baseMaximumHitPoints_ = baseHitPoints_;
+    defenseState_ = DefenseState::ShieldActive;
+    defenseFadeRemaining_ = 0.0f;
+    defenseWarningRemaining_ = 0.0f;
+    defenseShockwave_ = {};
+    shockwaveTargets_.clear();
     phase_ = BattlePhase::Ready;
     countdown_ = 0.0f;
     practicePattern_ = PracticeCommand::None;
@@ -102,12 +121,73 @@ void CombatSession::Reset() {
     enemyPatternIndex_ = projectilePatternIndex_ = 0;
     practiceLaneCursor_ = 2;
     if (!IsPractice()) player_.ResetCombatState();
+    player_.SetDefenseBarrierActive(true);
+}
+
+float CombatSession::GetDefenseBarrierOpacity() const {
+    if (defenseState_ == DefenseState::ShieldActive) return 1.0f;
+    if (defenseState_ == DefenseState::BaseExposed) return 0.0f;
+    return std::clamp(defenseFadeRemaining_ /
+        DefenseLayout::kBarrierFadeDuration, 0.0f, 1.0f);
+}
+
+Vector3 CombatSession::GetDefenseTargetPosition() const {
+    return defenseState_ == DefenseState::ShieldActive
+        ? DefenseLayout::kGeneratorPosition : DefenseLayout::kBasePosition;
+}
+
+float CombatSession::GetBattlefieldMinimumZ() const {
+    return IsDefenseBarrierActive() ? DefenseLayout::kWallZ
+                                    : DefenseLayout::kRearBoundaryZ;
+}
+
+void CombatSession::BreakDefenseGenerator() {
+    if (defenseState_ != DefenseState::ShieldActive) return;
+    generatorHitPoints_ = 0;
+    defenseState_ = DefenseState::ShieldFading;
+    defenseFadeRemaining_ = DefenseLayout::kBarrierFadeDuration;
+    defenseWarningRemaining_ = kDefenseWarningDuration;
+    feedbackEvents_.push_back(BattleFeedbackEvent::GeneratorDestroyed);
+    Vector3 explosionPosition = DefenseLayout::kGeneratorPosition;
+    explosionPosition.z += 0.5f;
+    EmitExplosion(explosionPosition, 1.35f);
+
+    defenseShockwave_ = {true, DefenseLayout::kGeneratorPosition};
+    shockwaveTargets_.clear();
+    for (BattleProjectile& projectile : projectiles_) {
+        if (projectile.age < 0.0f) continue;
+        shockwaveTargets_.insert(projectile.id);
+    }
+}
+
+void CombatSession::UpdateDefenseBarrier(float seconds) {
+    if (defenseState_ != DefenseState::ShieldFading) return;
+    defenseFadeRemaining_ = std::max(0.0f, defenseFadeRemaining_ - seconds);
+    if (defenseFadeRemaining_ > 0.0f) return;
+
+    defenseState_ = DefenseState::BaseExposed;
+    player_.SetDefenseBarrierActive(false);
+    if (boss_) boss_->SetBattlefieldMinimumZ(DefenseLayout::kRearBoundaryZ);
+}
+
+void CombatSession::UpdateDefenseShockwave(float seconds) {
+    if (!defenseShockwave_.active) return;
+    if (defenseShockwave_.elapsed >= DefenseLayout::kShockwaveDuration) {
+        defenseShockwave_.active = false;
+        shockwaveTargets_.clear();
+        return;
+    }
+    defenseShockwave_.previousRadius = defenseShockwave_.radius;
+    defenseShockwave_.elapsed = std::min(DefenseLayout::kShockwaveDuration,
+        defenseShockwave_.elapsed + seconds);
+    defenseShockwave_.radius = DefenseLayout::kShockwaveMaximumRadius *
+        defenseShockwave_.elapsed / DefenseLayout::kShockwaveDuration;
 }
 
 std::vector<BattleHitbox> CombatSession::GetHitboxes() const {
     std::vector<BattleHitbox> result;
     result.reserve(enemies_.size() + projectiles_.size() +
-        activeBossAttacks_.size() + (boss_ ? 1u : 0u));
+        activeBossAttacks_.size() + (boss_ ? 1u : 0u) + 1u);
     for (const BattleEnemy& enemy : enemies_) {
         if (enemy.defeated) continue;
         const Vector3 facing = enemy.type == BattleEnemyType::ChargeUnit
@@ -122,16 +202,24 @@ std::vector<BattleHitbox> CombatSession::GetHitboxes() const {
     }
     for (const BattleProjectile& projectile : projectiles_) {
         if (projectile.age < 0.0f) continue;
-        const float radius = projectile.type == BattleProjectileType::Missile
-            ? config_.projectile.missileRadius
-            : projectile.type == BattleProjectileType::FloatingBomb
-            ? config_.projectile.bombRadius
-            : projectile.type == BattleProjectileType::CrystalSpike
-            ? config_.projectile.crystalSpikeRadius
-            : config_.projectile.crystalCubeRadius;
         result.push_back({projectile.id, BattleHitboxKind::Projectile,
             projectile.previousPosition, projectile.position,
-            projectile.direction, radius});
+            projectile.direction, projectile.definition.radius});
+    }
+    if ((IsPractice() || phase_ == BattlePhase::Playing) &&
+        defenseState_ == DefenseState::ShieldActive &&
+        generatorHitPoints_ > 0) {
+        result.push_back({"defense_generator",
+            BattleHitboxKind::DefenseGenerator,
+            DefenseLayout::kGeneratorPosition,
+            DefenseLayout::kGeneratorPosition,
+            {0.0f, 0.0f, 1.0f}, DefenseLayout::kGeneratorRadius});
+    }
+    if ((IsPractice() || phase_ == BattlePhase::Playing) &&
+        defenseState_ != DefenseState::ShieldActive && baseHitPoints_ > 0) {
+        result.push_back({"base", BattleHitboxKind::Base,
+            DefenseLayout::kBasePosition, DefenseLayout::kBasePosition,
+            {0.0f, 0.0f, 1.0f}, DefenseLayout::kBaseRadius});
     }
     if (boss_ && boss_->GetMode() != BossMode::Defeating &&
         boss_->GetMode() != BossMode::Defeated) {
@@ -199,6 +287,21 @@ const char* CombatSession::GetProjectilePracticePatternName() const {
     return ProjectilePatternName(projectilePattern_);
 }
 
+void CombatSession::TriggerBossNeedleComboTest() {
+    if (!boss_) return;
+    switch (boss_->GetMode()) {
+    case BossMode::Entrance:
+    case BossMode::UltimateKnockdown:
+    case BossMode::UltimateRecovering:
+    case BossMode::Defeating:
+    case BossMode::Defeated:
+        return;
+    default:
+        boss_->BeginBehavior(BossMode::NeedleCombo);
+        return;
+    }
+}
+
 void CombatSession::ApplyPracticeCommand(PracticeCommand command) {
     if (!IsPractice()) return;
     switch (command) {
@@ -252,6 +355,7 @@ void CombatSession::ApplyPracticeCommand(PracticeCommand command) {
     case PracticeCommand::BossSpawn:
         if (boss_) player_.RemoveTarget(kBossTargetId);
         boss_.emplace(config_.boss);
+        boss_->SetBattlefieldMinimumZ(GetBattlefieldMinimumZ());
         player_.SpawnTarget({std::string(kBossTargetId), boss_->GetPosition(),
             1000000, {}, false, config_.boss.coreRadius, 1.0f,
             TargetDisplayKind::Boss});
@@ -266,8 +370,7 @@ void CombatSession::ApplyPracticeCommand(PracticeCommand command) {
                 ? BossMode::Idle : BossMode::Boxer);
         break;
     case PracticeCommand::BossNeedleCombo:
-        if (boss_ && boss_->GetMode() != BossMode::Entrance)
-            boss_->BeginBehavior(BossMode::NeedleCombo);
+        TriggerBossNeedleComboTest();
         break;
     case PracticeCommand::BossFullBarrage:
         if (boss_ && boss_->GetMode() != BossMode::Entrance)
@@ -319,8 +422,12 @@ void CombatSession::AdvancePracticePattern(PracticeCommand pattern, float second
             pattern == PracticeCommand::MissileLine
             ? (config_.enemy.combatHeightMinimum +
                 config_.enemy.combatHeightMaximum) * 0.5f : height;
-        SpawnProjectile(bomb ? BattleProjectileType::FloatingBomb :
-            BattleProjectileType::Missile, {lane, projectileHeight, 19.0f});
+        const Vector3 spawn{lane, projectileHeight, 19.0f};
+        const float phase = bomb &&
+            (pattern == PracticeCommand::MixedProjectiles || index % 2 != 0)
+            ? std::numbers::pi_v<float> : 0.0f;
+        SpawnProjectile(bomb ? BattleProjectileType::WeavingBomb :
+            BattleProjectileType::BaseAttackMissile, spawn, {0.0f, 0.0f, -1.0f}, phase);
     } else {
         BattleEnemyType type = BattleEnemyType::MissileUnit;
         if (pattern == PracticeCommand::Bombers ||
@@ -358,6 +465,7 @@ void CombatSession::BeginPlaying() {
         director_.Start();
     } else if (kind_ == BattlePreviewKind::Boss) {
         boss_.emplace(config_.boss);
+        boss_->SetBattlefieldMinimumZ(GetBattlefieldMinimumZ());
         player_.SpawnTarget({std::string(kBossTargetId), boss_->GetPosition(),
             1000000, {}, false, config_.boss.coreRadius, 1.0f,
             TargetDisplayKind::Boss});
@@ -374,11 +482,16 @@ std::string CombatSession::NextTargetId() {
 }
 
 bool CombatSession::SpawnEnemy(const EnemySpawnPlan& plan,
-    float attackDelayOffset, std::optional<float> initialBomberRotation) {
+    float attackDelayOffset, std::optional<float> initialBomberRotation,
+    std::optional<std::size_t> spawnGroupIndex) {
     BattleEnemy enemy;
     enemy.id = NextTargetId();
     enemy.type = plan.type;
     enemy.lane = std::clamp(plan.lane, 0, 4);
+    if (spawnGroupIndex) {
+        enemy.encounterWaveIndex = director_.GetWaveIndex();
+        enemy.spawnGroupIndex = *spawnGroupIndex;
+    }
     const float laneWidth = (config_.enemy.deploymentMaximumX -
         config_.enemy.deploymentMinimumX) / 5.0f;
     const float laneStart = config_.enemy.deploymentMinimumX +
@@ -452,9 +565,13 @@ bool CombatSession::SpawnEnemy(const EnemySpawnPlan& plan,
 void CombatSession::SpawnProjectile(BattleProjectileType type,
     const Vector3& position, const Vector3& direction, float phase,
     bool playLaunchSound) {
+    const auto definition = FindBattleProjectileDefinition(type,
+        config_.projectile);
+    if (!definition) return;
     BattleProjectile projectile;
     projectile.id = NextTargetId();
     projectile.type = type;
+    projectile.definition = *definition;
     projectile.position = position;
     projectile.position.y = std::clamp(projectile.position.y,
         config_.enemy.combatHeightMinimum,
@@ -462,19 +579,27 @@ void CombatSession::SpawnProjectile(BattleProjectileType type,
     projectile.previousPosition = projectile.position;
     projectile.forwardPosition = projectile.position;
     projectile.phase = phase;
-    const float length = std::hypot(direction.x, direction.z);
+    const float length = std::sqrt(direction.x * direction.x +
+        direction.y * direction.y + direction.z * direction.z);
     projectile.direction = length > 0.00001f
-        ? Vector3{direction.x / length, 0.0f, direction.z / length}
+        ? Vector3{direction.x / length, direction.y / length,
+            direction.z / length}
         : Vector3{0.0f, 0.0f, -1.0f};
     projectile.previousDirection = projectile.direction;
     projectile.turnStartDirection = projectile.direction;
-    const float radius = type == BattleProjectileType::Missile
-        ? config_.projectile.missileRadius : type == BattleProjectileType::FloatingBomb
-        ? config_.projectile.bombRadius : type == BattleProjectileType::CrystalSpike
-        ? config_.projectile.crystalSpikeRadius
-        : config_.projectile.crystalCubeRadius;
+    if (type == BattleProjectileType::BaseAttackMissile)
+        projectile.targetPosition = GetDefenseTargetPosition();
+    if (type == BattleProjectileType::WeavingBaseAttackBomb ||
+        type == BattleProjectileType::CrystalSpike ||
+        type == BattleProjectileType::CrystalCube) {
+        projectile.direction = DirectionToProjectileTarget(
+            projectile.position, GetDefenseTargetPosition(),
+            ProjectileAimPlane::Horizontal);
+        projectile.previousDirection = projectile.direction;
+        projectile.turnStartDirection = projectile.direction;
+    }
     if (player_.SpawnTarget({projectile.id, projectile.position, 1, {}, false,
-            radius, 1.0f, TargetDisplayKind::Projectile})) {
+            definition->radius, 1.0f, TargetDisplayKind::Projectile})) {
         projectiles_.push_back(std::move(projectile));
         if (playLaunchSound) {
             feedbackEvents_.push_back(BattleFeedbackEvent::ProjectileLaunched);
@@ -495,6 +620,8 @@ void CombatSession::UpdateBoss(float seconds) {
         &player_.GetLeftArm(), &player_.GetRightArm()};
     for (std::size_t index = 0; index < arms.size(); ++index) {
         const PunchArm& arm = *arms[index];
+        threat.isPunchCharged[index] = arm.GetState() == PunchArmState::Charged &&
+            arm.GetAttackType() == PunchArmAttackType::Punch;
         threat.isRocketCharged[index] = !ultimateForming &&
             arm.GetState() == PunchArmState::Charged &&
             arm.GetAttackType() == PunchArmAttackType::RocketPunch;
@@ -640,8 +767,10 @@ void CombatSession::UpdateBoss(float seconds) {
                     attack.type == BossAttackType::NeedleImpact
                         ? PlayerHitType::NeedleFinisher
                         : PlayerHitType::Projectile,
-                    {playerPosition.x - attack.position.x, 0.0f,
-                        playerPosition.z - attack.position.z},
+                    attack.type == BossAttackType::NeedleImpact
+                        ? boss_->GetNeedleComboDirection()
+                        : Vector3{playerPosition.x - attack.position.x, 0.0f,
+                            playerPosition.z - attack.position.z},
                     attack.type != BossAttackType::NeedleImpact);
                 if (attack.type == BossAttackType::NeedleStrike &&
                     boss_->RegisterNeedleStrikeHit(attack.attackId)) {
@@ -677,12 +806,13 @@ void CombatSession::UpdateBoss(float seconds) {
     }
 }
 
-std::array<int, 3> CombatSession::CountActiveEnemies() const {
-    std::array<int, 3> counts{};
+std::vector<int> CombatSession::CountActiveEnemyGroups() const {
+    const BattleWave* wave = director_.GetCurrentWave();
+    std::vector<int> counts(wave ? wave->spawns.size() : 0, 0);
     for (const BattleEnemy& enemy : enemies_) {
-        if (!enemy.defeated) {
-            ++counts[BattleEnemyTypeIndex(enemy.type)];
-        }
+        if (!enemy.defeated && enemy.encounterWaveIndex == director_.GetWaveIndex() &&
+            enemy.spawnGroupIndex < counts.size())
+            ++counts[enemy.spawnGroupIndex];
     }
     return counts;
 }
@@ -798,7 +928,7 @@ void CombatSession::UpdateEnemies(float seconds) {
                     enemy.stateTimer += seconds;
                     if (enemy.stateTimer >=
                         config_.enemy.missileFirePauseBeforeLaunch) {
-                        SpawnProjectile(BattleProjectileType::Missile,
+                        SpawnProjectile(BattleProjectileType::BaseAttackMissile,
                             {enemy.position.x, enemy.position.y,
                                 enemy.position.z - 1.1f},
                             {0.0f, 0.0f, -1.0f}, 0.0f, true);
@@ -817,7 +947,7 @@ void CombatSession::UpdateEnemies(float seconds) {
                     break;
                 }
             } else if (enemy.attackTimer <= 0.0f) {
-                SpawnProjectile(BattleProjectileType::FloatingBomb,
+                SpawnProjectile(BattleProjectileType::WeavingBomb,
                     enemy.position, {0.0f, 0.0f, -1.0f},
                     enemy.rotation);
                 enemy.attackTimer = config_.enemy.bomberFireCooldown;
@@ -838,7 +968,7 @@ void CombatSession::UpdateEnemies(float seconds) {
         const bool finished = enemy.stateTimer >= config_.enemy.defeatLaunchDuration ||
             enemy.position.x < -24.0f - margin ||
             enemy.position.x > 24.0f + margin ||
-            enemy.position.z < -16.0f - margin ||
+            enemy.position.z < GetBattlefieldMinimumZ() - margin ||
             enemy.position.z > 42.0f + margin ||
             enemy.position.y < -margin ||
             enemy.position.y > config_.enemy.dropStartHeight + margin;
@@ -862,7 +992,7 @@ void CombatSession::UpdateChargeEnemy(BattleEnemy& enemy, float seconds) {
         float safe = std::numeric_limits<float>::infinity();
         const float minimumX = -24.0f + config_.enemy.radius;
         const float maximumX = 24.0f - config_.enemy.radius;
-        const float minimumZ = -16.0f + config_.enemy.radius;
+        const float minimumZ = GetBattlefieldMinimumZ() + config_.enemy.radius;
         const float maximumZ = 42.0f - config_.enemy.radius;
         if (direction.x > 0.00001f) {
             safe = std::min(safe, (maximumX - enemy.position.x) / direction.x);
@@ -874,10 +1004,10 @@ void CombatSession::UpdateChargeEnemy(BattleEnemy& enemy, float seconds) {
         } else if (direction.z < -0.00001f) {
             safe = std::min(safe, (minimumZ - enemy.position.z) / direction.z);
         }
-        const float exclusion = kBaseRadius + config_.enemy.radius +
+        const float exclusion = DefenseLayout::kBaseRadius + config_.enemy.radius +
             config_.enemy.chargeBaseSafetyMargin;
-        const float fromBaseX = enemy.position.x - kBasePosition.x;
-        const float fromBaseZ = enemy.position.z - kBasePosition.z;
+        const float fromBaseX = enemy.position.x - DefenseLayout::kBasePosition.x;
+        const float fromBaseZ = enemy.position.z - DefenseLayout::kBasePosition.z;
         const float projection = fromBaseX * direction.x +
             fromBaseZ * direction.z;
         const float discriminant = projection * projection -
@@ -898,7 +1028,7 @@ void CombatSession::UpdateChargeEnemy(BattleEnemy& enemy, float seconds) {
             -24.0f + config_.enemy.radius,
             24.0f - config_.enemy.radius);
         enemy.position.z = std::clamp(enemy.position.z + direction.z * travel,
-            -16.0f + config_.enemy.radius,
+            GetBattlefieldMinimumZ() + config_.enemy.radius,
             42.0f - config_.enemy.radius);
         return safe <= requested + 0.00001f;
     };
@@ -987,7 +1117,8 @@ void CombatSession::UpdateChargeEnemy(BattleEnemy& enemy, float seconds) {
             constexpr float kWallEpsilon = 0.00001f;
             const float minimumX = -24.0f + config_.enemy.radius;
             const float maximumX = 24.0f - config_.enemy.radius;
-            const float minimumZ = -16.0f + config_.enemy.radius;
+            const float minimumZ = GetBattlefieldMinimumZ() +
+                config_.enemy.radius;
             const float maximumZ = 42.0f - config_.enemy.radius;
             const bool hitXWall = (enemy.chargeDirection.x > kWallEpsilon &&
                     enemy.position.x >= maximumX - kWallEpsilon) ||
@@ -1045,18 +1176,12 @@ void CombatSession::UpdateProjectiles(float seconds) {
         projectile.previousDirection = projectile.direction;
         projectile.previousAge = projectile.age;
         projectile.age += seconds;
-        const float speed = projectile.type == BattleProjectileType::Missile
-            ? config_.projectile.missileSpeed
-            : projectile.type == BattleProjectileType::FloatingBomb
-            ? config_.projectile.bombSpeed
-            : projectile.type == BattleProjectileType::CrystalSpike
-            ? config_.projectile.crystalSpikeSpeed
-            : config_.projectile.crystalCubeSpeed;
-        if (projectile.type == BattleProjectileType::Missile &&
+        const BattleProjectileDefinition& definition = projectile.definition;
+        if (definition.flightRule == ProjectileFlightRule::BaseAttackTurn &&
             projectile.missileFlightState ==
                 BattleProjectile::MissileFlightState::Outbound &&
             projectile.forwardPosition.z <=
-                config_.projectile.missileTurnBoundaryZ) {
+                definition.turnBoundaryZ) {
             projectile.missileFlightState =
                 BattleProjectile::MissileFlightState::Turning;
             projectile.turnStartDirection = projectile.direction;
@@ -1064,12 +1189,14 @@ void CombatSession::UpdateProjectiles(float seconds) {
         }
         if (projectile.missileFlightState ==
                 BattleProjectile::MissileFlightState::Turning &&
-            projectile.type == BattleProjectileType::Missile) {
+            definition.flightRule == ProjectileFlightRule::BaseAttackTurn) {
             projectile.turnTimer += seconds;
             const float ratio = std::clamp(projectile.turnTimer /
-                config_.projectile.missileTurnDuration, 0.0f, 1.0f);
-            const float targetX = kBasePosition.x - projectile.forwardPosition.x;
-            const float targetZ = kBasePosition.z - projectile.forwardPosition.z;
+                definition.turnDuration, 0.0f, 1.0f);
+            const float targetX = projectile.targetPosition.x -
+                projectile.forwardPosition.x;
+            const float targetZ = projectile.targetPosition.z -
+                projectile.forwardPosition.z;
             const float targetLength = std::hypot(targetX, targetZ);
             const Vector3 targetDirection = targetLength > 0.00001f
                 ? Vector3{targetX / targetLength, 0.0f,
@@ -1089,35 +1216,25 @@ void CombatSession::UpdateProjectiles(float seconds) {
                     BattleProjectile::MissileFlightState::BaseRun;
             }
         }
-        projectile.forwardPosition.x += projectile.direction.x * speed * seconds;
-        projectile.forwardPosition.y += projectile.direction.y * speed * seconds;
-        projectile.forwardPosition.z += projectile.direction.z * speed * seconds;
-        projectile.position = projectile.forwardPosition;
-        if (projectile.type == BattleProjectileType::FloatingBomb ||
-            projectile.type == BattleProjectileType::CrystalCube) {
-            const float frequency = projectile.type ==
-                BattleProjectileType::FloatingBomb
-                ? config_.projectile.bombOscillationFrequency
-                : config_.projectile.crystalCubeOscillationFrequency;
-            const float amplitude = projectile.type ==
-                BattleProjectileType::FloatingBomb
-                ? config_.projectile.bombOscillationAmplitude
-                : config_.projectile.crystalCubeOscillationAmplitude;
-            const float offset = std::sin(projectile.age * frequency +
-                projectile.phase) * amplitude;
-            projectile.position.x += -projectile.direction.z * offset;
-            projectile.position.z += projectile.direction.x * offset;
-        }
+        projectile.forwardPosition.x += projectile.direction.x *
+            definition.speed * seconds;
+        projectile.forwardPosition.y += projectile.direction.y *
+            definition.speed * seconds;
+        projectile.forwardPosition.z += projectile.direction.z *
+            definition.speed * seconds;
+        projectile.position = ProjectilePositionForFlight(
+            projectile.forwardPosition, projectile.direction, projectile.age,
+            projectile.phase, definition);
         projectile.position.y = std::clamp(projectile.position.y,
             config_.enemy.combatHeightMinimum,
             config_.enemy.combatHeightMaximum);
         player_.MoveTarget(projectile.id, projectile.position);
-        if (projectile.position.z < -18.0f ||
+        if (projectile.position.z < DefenseLayout::kRearBoundaryZ - 2.0f ||
             projectile.position.z > 44.0f ||
             projectile.position.x < -26.0f ||
             projectile.position.x > 26.0f) {
             player_.RemoveTarget(projectile.id);
-            projectile.age = -1.0f;
+            projectile.outsideBounds = true;
         }
     }
     std::erase_if(projectiles_, [](const BattleProjectile& projectile) {
@@ -1126,38 +1243,99 @@ void CombatSession::UpdateProjectiles(float seconds) {
 }
 
 void CombatSession::ResolveProjectileImpacts() {
+    enum class ImpactKind { None, ShieldWall, Shockwave, Player, Generator, Base };
     Vector3 playerPosition = player_.GetPlayer().GetPosition();
     playerPosition.y += FirstPersonTuning::kPlayerColliderCenterHeight;
     Vector3 previousPlayerPosition = player_.GetPlayer().GetPreviousPosition();
     previousPlayerPosition.y += FirstPersonTuning::kPlayerColliderCenterHeight;
     for (BattleProjectile& projectile : projectiles_) {
-        const float radius = projectile.type == BattleProjectileType::Missile
-            ? config_.projectile.missileRadius
-            : projectile.type == BattleProjectileType::FloatingBomb
-            ? config_.projectile.bombRadius
-            : projectile.type == BattleProjectileType::CrystalSpike
-            ? config_.projectile.crystalSpikeRadius
-            : config_.projectile.crystalCubeRadius;
-        if (Collision::SweepSphereAgainstMovingSphere(projectile.previousPosition,
-                projectile.position, radius, previousPlayerPosition,
-                playerPosition, FirstPersonTuning::kPlayerColliderRadius).didHit) {
+        if (projectile.age < 0.0f) continue;
+        ImpactKind kind = ImpactKind::None;
+        Collision::SweepHit earliest{};
+        const auto choose = [&](ImpactKind candidate,
+            Collision::SweepHit hit) {
+            if (hit.didHit && (!earliest.didHit || hit.time < earliest.time)) {
+                kind = candidate;
+                earliest = hit;
+            }
+        };
+        const float radius = projectile.definition.radius;
+        if (IsShieldBlockedBomb(projectile.type) &&
+            IsDefenseBarrierActive()) {
+            choose(ImpactKind::ShieldWall,
+                Collision::SweepSphereAgainstVerticalRectangle(
+                    projectile.previousPosition, projectile.position, radius,
+                    DefenseLayout::kWallZ, DefenseLayout::kWallMinimumX,
+                    DefenseLayout::kWallMaximumX, DefenseLayout::kWallMinimumY,
+                    DefenseLayout::kWallMaximumY));
+        }
+        if (defenseShockwave_.active &&
+            defenseShockwave_.radius > defenseShockwave_.previousRadius &&
+            shockwaveTargets_.contains(projectile.id)) {
+            choose(ImpactKind::Shockwave,
+                Collision::SweepSphereAgainstExpandingSphere(
+                    projectile.previousPosition, projectile.position, radius,
+                    defenseShockwave_.center,
+                    defenseShockwave_.previousRadius,
+                    defenseShockwave_.radius));
+        }
+        choose(ImpactKind::Player,
+            Collision::SweepSphereAgainstMovingSphere(
+                projectile.previousPosition, projectile.position, radius,
+                previousPlayerPosition, playerPosition,
+                FirstPersonTuning::kPlayerColliderRadius));
+        if (defenseState_ == DefenseState::ShieldActive &&
+            !IsShieldBlockedBomb(projectile.type)) {
+            choose(ImpactKind::Generator,
+                Collision::SweepSphereAgainstSphere(
+                    projectile.previousPosition, projectile.position, radius,
+                    {DefenseLayout::kGeneratorPosition,
+                        DefenseLayout::kGeneratorRadius}));
+        } else if (defenseState_ != DefenseState::ShieldActive) {
+            choose(ImpactKind::Base,
+                Collision::SweepSphereAgainstSphere(
+                    projectile.previousPosition, projectile.position, radius,
+                    {DefenseLayout::kBasePosition,
+                        DefenseLayout::kBaseRadius}));
+        }
+        if (kind == ImpactKind::None) {
+            if (projectile.outsideBounds) {
+                shockwaveTargets_.erase(projectile.id);
+                projectile.age = -1.0f;
+            }
+            continue;
+        }
+        const Vector3 impactPosition = PositionAtTime(projectile.previousPosition,
+            projectile.position, earliest.time);
+        bool brokeGenerator = false;
+        if (kind == ImpactKind::Player) {
             const PlayerHitResult hit = ReceivePlayerHit(PlayerHitType::Projectile);
-            EmitExplosion(projectile.position,
+            EmitExplosion(impactPosition,
                 hit.shieldLayersLost > 0 ? 0.55f : 1.0f);
             feedbackEvents_.push_back(hit.shieldLayersLost > 0
                 ? BattleFeedbackEvent::ShieldedProjectileExploded
                 : BattleFeedbackEvent::ProjectileExploded);
-            player_.RemoveTarget(projectile.id);
-            projectile.age = -1.0f;
-        } else if (Collision::SweepSphereAgainstSphere(projectile.previousPosition,
-                projectile.position, radius,
-                {kBasePosition, kBaseRadius}).didHit) {
-            baseHitPoints_ = std::max(0, baseHitPoints_ - 1);
-            feedbackEvents_.push_back(BattleFeedbackEvent::BaseDamaged);
-            EmitExplosion(projectile.position);
-            player_.RemoveTarget(projectile.id);
-            projectile.age = -1.0f;
+        } else if (kind == ImpactKind::Generator) {
+            generatorHitPoints_ = std::max(0, generatorHitPoints_ - 1);
+            if (generatorHitPoints_ > 0)
+                feedbackEvents_.push_back(BattleFeedbackEvent::GeneratorDamaged);
+            EmitExplosion(impactPosition);
+            brokeGenerator = generatorHitPoints_ <= 0;
+        } else if (kind == ImpactKind::Base) {
+            // The Base remains protected during the one-second wall fade.
+            if (defenseState_ == DefenseState::BaseExposed) {
+                baseHitPoints_ = std::max(0, baseHitPoints_ - 1);
+                feedbackEvents_.push_back(BattleFeedbackEvent::BaseDamaged);
+            }
+            EmitExplosion(impactPosition);
+        } else {
+            EmitExplosion(impactPosition);
+            feedbackEvents_.push_back(BattleFeedbackEvent::ProjectileExploded);
         }
+        player_.RemoveTarget(projectile.id);
+        shockwaveTargets_.erase(projectile.id);
+        projectile.age = -1.0f;
+        if (brokeGenerator) BreakDefenseGenerator();
     }
     std::erase_if(projectiles_, [](const BattleProjectile& projectile) {
         return projectile.age < 0.0f;
@@ -1283,11 +1461,10 @@ bool CombatSession::ApplyTargetDamageImpl(std::string_view id, int damage,
                     boss_->GetPosition().z + normal.z *
                         (config_.boss.coreRadius + 0.08f)}, 0.45f);
                 if (impact->type == BattleAttackType::Ultimate) {
-                    boss_->BeginUltimateWallCarry({
+                    boss_->BeginUltimateKnockdown({
                         impact->position.x - impact->previousPosition.x,
                         0.0f,
-                        impact->position.z - impact->previousPosition.z},
-                        player_.GetUltimateSpeed());
+                        impact->position.z - impact->previousPosition.z});
                 } else {
                     const float knockbackDistance =
                         impact->type == BattleAttackType::Punch
@@ -1378,17 +1555,10 @@ void CombatSession::ProcessUltimateHits() {
         }
     }
     for (BattleProjectile& projectile : projectiles_) {
-        const float projectileRadius = projectile.type == BattleProjectileType::Missile
-            ? config_.projectile.missileRadius
-            : projectile.type == BattleProjectileType::FloatingBomb
-            ? config_.projectile.bombRadius
-            : projectile.type == BattleProjectileType::CrystalSpike
-            ? config_.projectile.crystalSpikeRadius
-            : config_.projectile.crystalCubeRadius;
         if (ultimateHitIds_.contains(projectile.id) ||
             !Collision::SweepSphereAgainstMovingSphere(previous, current, radius,
                 projectile.previousPosition, projectile.position,
-                projectileRadius).didHit) {
+                projectile.definition.radius).didHit) {
             continue;
         }
         if (ApplyTargetDamage(projectile.id, 100)) {
@@ -1413,11 +1583,14 @@ void CombatSession::ProcessUltimateHits() {
 }
 
 void CombatSession::Update(float seconds, const GameInput& input,
-    float mouseX, float mouseY) {
+    float mouseX, float mouseY, bool allowPreviewTestCommands) {
     feedbackEvents_.clear();
     visualEvents_.clear();
     activeBossAttacks_.clear();
     explosionRemaining_ = std::max(0.0f, explosionRemaining_ - seconds);
+    defenseWarningRemaining_ = std::max(0.0f,
+        defenseWarningRemaining_ - seconds);
+    UpdateDefenseBarrier(seconds);
     if (input.resetTarget.pressed) {
         Reset();
         return;
@@ -1436,6 +1609,7 @@ void CombatSession::Update(float seconds, const GameInput& input,
         UpdateEnemies(seconds);
         UpdateBoss(seconds);
         UpdateProjectiles(seconds);
+        UpdateDefenseShockwave(seconds);
         ProcessUltimateHits();
         player_.ResolveTargetHits();
         ProcessPlayerHits();
@@ -1467,9 +1641,13 @@ void CombatSession::Update(float seconds, const GameInput& input,
     if (phase_ != BattlePhase::Playing) {
         return;
     }
+    if (allowPreviewTestCommands && kind_ == BattlePreviewKind::Boss &&
+        input.practiceCommand == PracticeCommand::BossNeedleCombo)
+        TriggerBossNeedleComboTest();
     UpdateEnemies(seconds);
     UpdateBoss(seconds);
     UpdateProjectiles(seconds);
+    UpdateDefenseShockwave(seconds);
     ProcessUltimateHits();
     player_.ResolveTargetHits();
     ProcessPlayerHits();
@@ -1477,12 +1655,15 @@ void CombatSession::Update(float seconds, const GameInput& input,
     ResolveChargeImpacts();
     ProcessPlayerHitVisuals();
     if (kind_ == BattlePreviewKind::Day1 || kind_ == BattlePreviewKind::Day2) {
-        director_.Update(seconds, CountActiveEnemies(), projectiles_.size(),
-            [this](const EnemySpawnPlan& plan) { return SpawnEnemy(plan); });
+        director_.Update(seconds, CountActiveEnemyGroups(), projectiles_.size(),
+            [this](const EnemySpawnPlan& plan, std::size_t groupIndex) {
+                return SpawnEnemy(plan, 0.0f, std::nullopt, groupIndex);
+            });
     }
     if (player_.GetVitality().IsDefeated() || baseHitPoints_ <= 0) {
         phase_ = BattlePhase::GameOver;
-    } else if ((kind_ == BattlePreviewKind::Day1 || kind_ == BattlePreviewKind::Day2)
+    } else if (defenseState_ != DefenseState::ShieldFading &&
+        ((kind_ == BattlePreviewKind::Day1 || kind_ == BattlePreviewKind::Day2)
             ? director_.IsComplete() && enemies_.empty() && projectiles_.empty() &&
                 !HasActiveExplosionEffects() &&
                 !player_.GetLeftArm().IsFistAway() && !player_.GetRightArm().IsFistAway()
@@ -1491,7 +1672,7 @@ void CombatSession::Update(float seconds, const GameInput& input,
                 !HasActiveExplosionEffects() &&
                 !player_.GetLeftArm().IsFistAway() &&
                 !player_.GetRightArm().IsFistAway()
-            : enemies_.empty() && projectiles_.empty()) {
+            : enemies_.empty() && projectiles_.empty())) {
         phase_ = BattlePhase::Clear;
     }
 }

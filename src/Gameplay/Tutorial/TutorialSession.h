@@ -21,9 +21,16 @@ struct TutorialObservation {
 
 enum class TutorialStep { VisualLink, Mobility, Punch, RocketPunch, Defense, Dodge, Complete };
 
+enum class TutorialVoiceCueType { Stage, Reminder, System };
+
+struct TutorialVoiceCue {
+    const char* path = nullptr;
+    TutorialVoiceCueType type = TutorialVoiceCueType::System;
+};
+
 class TutorialSession {
 public:
-    void Start(const TutorialObservation& player);
+    void Start(const TutorialObservation& player, bool playInitialPersonnel = true);
     GameInput FilterInput(GameInput input) const;
     void Update(float seconds, const GameInput& input,
         const TutorialObservation& player, bool systemVoicePlaying = false,
@@ -47,7 +54,7 @@ public:
     bool ShowFreePracticeCaption() const {
         return IsComplete() && freePracticeCaptionRemaining_ > 0.0f;
     }
-    const char* ConsumeVoiceCue();
+    TutorialVoiceCue ConsumeVoiceCue();
 private:
     void Advance();
     void CompleteStep();
@@ -66,5 +73,5 @@ private:
     bool cockpitAlignmentPending_ = false;
     bool leftHit_ = false;
     bool rightHit_ = false;
-    mutable const char* cue_ = nullptr;
+    TutorialVoiceCue cue_{};
 };

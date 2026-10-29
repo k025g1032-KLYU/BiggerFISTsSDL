@@ -123,8 +123,16 @@ int main(int, char**) {
         PracticeCommand::MixedEnemies, "7 must map to the mixed enemy command");
     input.BeginFrame();
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_B));
+    success &= Expect(defaults.Evaluate(input).cycleRadarMode.pressed,
+        "B must cycle the radar display");
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_B));
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_LSHIFT));
+    input.BeginFrame();
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_B));
     success &= Expect(defaults.Evaluate(input).practiceCommand ==
-        PracticeCommand::BossBoxer, "B must map to the Boss Boxer command");
+        PracticeCommand::BossBoxer, "Shift+B must map to Boss Boxer");
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_B));
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_LSHIFT));
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_F1));
     const auto checkPracticeKey = [&](SDL_Scancode key, PracticeCommand expected) {
         input.BeginFrame();
@@ -297,6 +305,7 @@ int main(int, char**) {
         success &= Expect(state.leftPunchKeyDown && state.rightPunchKeyDown,
             "Both triggers above threshold must charge independently");
         setButton(SDL_GAMEPAD_BUTTON_BACK, true);
+        setButton(SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
         setButton(SDL_GAMEPAD_BUTTON_RIGHT_STICK, true);
         setButton(SDL_GAMEPAD_BUTTON_START, true);
         setButton(SDL_GAMEPAD_BUTTON_SOUTH, true);
@@ -304,6 +313,7 @@ int main(int, char**) {
         setButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
         state = defaults.Evaluate(input, gamepad);
         success &= Expect(state.toggleCombatData.pressed &&
+            state.cycleRadarMode.pressed &&
             state.switchView.pressed && state.battleStart.pressed &&
             state.skip.pressed && state.confirm.pressed &&
             state.dodge.pressed && state.leftGamepadRocketDown &&
@@ -312,6 +322,7 @@ int main(int, char**) {
             "View, R3, Start, A and both shoulders keep distinct mappings");
         state = defaults.Evaluate(input, gamepad);
         success &= Expect(!state.toggleCombatData.pressed &&
+            !state.cycleRadarMode.pressed &&
             !state.switchView.pressed && !state.battleStart.pressed,
             "Held gamepad buttons must not repeat press edges");
         input.ProcessEvent(focusLost);
@@ -321,6 +332,7 @@ int main(int, char**) {
             "Losing focus must clear gamepad actions");
         input.ProcessEvent(focusGained);
         setButton(SDL_GAMEPAD_BUTTON_BACK, false);
+        setButton(SDL_GAMEPAD_BUTTON_LEFT_STICK, false);
         setButton(SDL_GAMEPAD_BUTTON_RIGHT_STICK, false);
         setButton(SDL_GAMEPAD_BUTTON_START, false);
         setButton(SDL_GAMEPAD_BUTTON_SOUTH, false);

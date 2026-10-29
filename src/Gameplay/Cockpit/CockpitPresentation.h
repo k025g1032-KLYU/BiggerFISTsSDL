@@ -34,6 +34,7 @@ public:
     const char* GetTitle() const;
     const char* GetLine(int index) const;
     bool IsAllGreenVisible() const;
+    bool IsStartupFinalCueVisible() const;
     float GetOverlayAlpha() const;
     CockpitActivation GetActivation() const;
     CockpitHudVisibility GetHudVisibility() const;

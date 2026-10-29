@@ -1,4 +1,5 @@
 #include "Platform/CombatFeedback.h"
+#include "Gameplay/Tutorial/TutorialIntroPresentation.h"
 
 #include <cmath>
 #include <cstdio>
@@ -25,7 +26,8 @@ int main(int argc, char** argv) {
         std::abs(config.bossCrystalRiserGain - 0.55f) > 0.001f ||
         std::abs(config.bossSpreadBurstExplosionGain - 0.75f) > 0.001f ||
         std::abs(config.shieldedProjectileExplosionGain - 0.30f) > 0.001f ||
-        std::abs(config.tutorialPersonnelGain - 0.95f) > 0.001f) {
+        std::abs(config.tutorialPersonnelGain - 0.95f) > 0.001f ||
+        std::abs(config.tutorialRadioBeepGain - 0.55f) > 0.001f) {
         std::puts("FAIL: original audio gains were not loaded");
         return 1;
     }
@@ -86,6 +88,23 @@ int main(int argc, char** argv) {
         std::printf("FAIL: full game audio: %s\n", error.c_str());
         return 1;
     }
+    SDL_AudioSpec beepSpec{};
+    Uint8* beepData = nullptr;
+    Uint32 beepBytes = 0;
+    const std::string beepPath =
+        (soundDirectory / "Tutorial" / "radio_beep.wav").string();
+    if (!SDL_LoadWAV(beepPath.c_str(), &beepSpec, &beepData, &beepBytes)) {
+        std::printf("FAIL: radio beep WAV: %s\n", SDL_GetError());
+        return 1;
+    }
+    const double beepSeconds = static_cast<double>(beepBytes) /
+        (SDL_AUDIO_FRAMESIZE(beepSpec) * beepSpec.freq);
+    SDL_free(beepData);
+    if (beepSeconds <= 32.0 / 60.0 ||
+        beepSeconds > TutorialIntroPresentation::kRadioBeepTicks / 60.0) {
+        std::puts("FAIL: radio beep duration does not fit the fixed 33 tick delay");
+        return 1;
+    }
     feedback.SetMusic("elevator");
     if (feedback.GetCurrentMusic() != "elevator" ||
         !feedback.IsMusicQueued("elevator")) {
@@ -93,10 +112,29 @@ int main(int argc, char** argv) {
         return 1;
     }
     feedback.UpdateMusic(1.0f / 60.0f);
-    feedback.PlayTutorialVoice("personnel.wav");
+    feedback.PlayTutorialRadioBeep();
+    if (!feedback.IsTutorialRadioBeepPlaying() ||
+        feedback.IsTutorialVoicePlaying()) {
+        std::puts("FAIL: radio beep did not play separately from personnel voice");
+        return 1;
+    }
+    feedback.PlayTutorialVoice("personnel.wav", false);
     if (feedback.GetCurrentMusic() != "elevator" ||
-        !feedback.IsTutorialVoicePlaying()) {
+        !feedback.IsTutorialVoicePlaying() ||
+        feedback.IsTutorialRadioBeepPlaying()) {
         std::puts("FAIL: tutorial music or voice did not start");
+        return 1;
+    }
+    feedback.PlayTutorialVoice("system/system_check_start.wav");
+    if (!feedback.IsTutorialSystemVoicePlaying()) {
+        std::puts("FAIL: explicit system check did not follow the briefing");
+        return 1;
+    }
+    feedback.PlayTutorialRadioBeep();
+    feedback.StopTutorialVoice();
+    if (feedback.IsTutorialRadioBeepPlaying() ||
+        feedback.IsTutorialVoicePlaying()) {
+        std::puts("FAIL: leaving tutorial did not stop the radio beep");
         return 1;
     }
     feedback.SetMusic("boss");

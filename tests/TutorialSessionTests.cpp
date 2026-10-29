@@ -1,6 +1,7 @@
 #include "Gameplay/Tutorial/TutorialSession.h"
 
 #include <cstdio>
+#include <string_view>
 
 namespace {
 bool Check(bool condition, const char* description) {
@@ -19,6 +20,17 @@ int main() {
     TutorialObservation player{};
     TutorialSession tutorial;
     tutorial.Start(player);
+    TutorialVoiceCue voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        std::string_view(voiceCue.path) == "personnel.wav" &&
+        voiceCue.type == TutorialVoiceCueType::Stage,
+        "initial personnel instruction is a stage contact");
+    Wait(tutorial, player, 800);
+    voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        std::string_view(voiceCue.path) == "personnel.wav" &&
+        voiceCue.type == TutorialVoiceCueType::Reminder,
+        "repeated personnel instruction is a reminder without a stage beep");
     GameInput fullInput;
     fullInput.moveX = 1.0f;
     fullInput.leftPunchKeyDown = fullInput.leftMouseDown = true;
@@ -32,11 +44,19 @@ int main() {
     GameInput view;
     view.switchView.pressed = true;
     tutorial.Update(1.0f / 60.0f, view, player);
+    voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        voiceCue.type == TutorialVoiceCueType::System,
+        "step completion is a system voice without a stage beep");
     for (int index = 0; index < 80; ++index)
         tutorial.Update(1.0f / 60.0f, {}, player, true);
     success &= Check(tutorial.GetStep() == TutorialStep::VisualLink &&
         tutorial.IsConfirming(), "confirmation waits for the system voice");
     tutorial.Update(1.0f / 60.0f, {}, player, false);
+    voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        voiceCue.type == TutorialVoiceCueType::Stage,
+        "next tutorial step is a new stage contact");
     success &= Check(tutorial.GetStep() == TutorialStep::Mobility &&
         tutorial.IsCockpitConnected(), "VisualLink connects cockpit");
     Wait(tutorial, player);
@@ -82,7 +102,11 @@ int main() {
         "Dodge enters unrestricted free practice");
     tutorial.Start(player);
     tutorial.SkipToFreePractice();
+    voiceCue = tutorial.ConsumeVoiceCue();
     success &= Check(tutorial.IsComplete() && tutorial.IsCockpitConnected(),
         "Tutorial skip enters free practice");
+    success &= Check(voiceCue.path != nullptr &&
+        voiceCue.type == TutorialVoiceCueType::System,
+        "Tutorial skip does not queue a personnel stage contact");
     return success ? 0 : 1;
 }

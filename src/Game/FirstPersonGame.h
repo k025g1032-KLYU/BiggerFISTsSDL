@@ -7,6 +7,7 @@
 #include "Gameplay/Player/PunchArm.h"
 #include "Gameplay/Player/PlayerVitality.h"
 #include "Input/GameInput.h"
+#include "World/DefenseLayout.h"
 #include "World/FirstPersonCamera.h"
 
 #include <string>
@@ -88,6 +89,10 @@ public:
     const PlayerMovement& GetPlayer() const { return player_; }
     const FirstPersonCamera& GetCamera() const { return camera_; }
     void BeginTutorialVisualCheck() { camera_.BeginTutorialVisualCheck(); }
+    void BeginTutorialBaseBriefing() { camera_.BeginTutorialBaseBriefing(); }
+    void SetTutorialBaseBriefingProgress(float progress) {
+        camera_.SetTutorialBaseBriefingProgress(progress);
+    }
     void BeginTutorialCockpitAlignment() {
         camera_.BeginTutorialCockpitAlignment(player_.GetBodyYaw());
     }
@@ -102,6 +107,12 @@ public:
     void EnableUltimate(bool enabled) { ultimateEnabled_ = enabled; }
     void EnableBaseCollision(bool enabled) {
         player_.SetResearchInstituteCollisionEnabled(enabled);
+    }
+    void SetDefenseBarrierActive(bool active) {
+        player_.SetBattlefieldMinimumZ(active ? DefenseLayout::kWallZ
+            : DefenseLayout::kRearBoundaryZ);
+        leftArm_.SetDefenseBarrierActive(active);
+        rightArm_.SetDefenseBarrierActive(active);
     }
     UltimateState GetUltimateState() const { return ultimateState_; }
     float GetUltimateChargeRatio() const;

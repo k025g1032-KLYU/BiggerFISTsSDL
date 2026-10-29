@@ -23,6 +23,7 @@ struct BattleWave {
     int maximumActive = 0;
     std::array<int, 3> maximumActiveByType{};
     float firstSpawnDelay = 0.0f;
+    float initialSpawnInterval = 0.55f;
     float periodicSpawnInterval = 0.0f;
     float defeatRespawnDelay = 0.0f;
     float interWaveDelay = 0.0f;
@@ -36,3 +37,6 @@ struct EncounterConfig {
 
 bool LoadEncounterConfig(const std::filesystem::path& path,
     EncounterConfig& config, std::string& error);
+bool ValidateEncounterConfig(const EncounterConfig& config, std::string& error);
+bool SaveEncounterConfig(const std::filesystem::path& path,
+    const EncounterConfig& config, std::string& error);

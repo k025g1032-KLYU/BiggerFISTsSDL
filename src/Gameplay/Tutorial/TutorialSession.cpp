@@ -3,14 +3,17 @@
 #include <algorithm>
 #include <cmath>
 
-void TutorialSession::Start(const TutorialObservation& player) {
+void TutorialSession::Start(const TutorialObservation& player,
+    bool playInitialPersonnel) {
     *this = {};
     previousYaw_ = player.cameraYaw;
     previousPitch_ = player.cameraPitch;
     previousPosition_ = player.playerPosition;
     gate_ = 0.5f;
     reminderRemaining_ = 12.0f;
-    cue_ = "personnel.wav";
+    cue_ = playInitialPersonnel
+        ? TutorialVoiceCue{"personnel.wav", TutorialVoiceCueType::Stage}
+        : TutorialVoiceCue{};
 }
 
 GameInput TutorialSession::FilterInput(GameInput input) const {
@@ -42,12 +45,12 @@ void TutorialSession::CompleteStep() {
     confirmationPending_ = true;
     reminderRemaining_ = 12.0f;
     switch (step_) {
-    case TutorialStep::VisualLink: cue_ = "system/system_visual_link_pass.wav"; break;
-    case TutorialStep::Mobility: cue_ = "system/system_mobility_pass.wav"; break;
-    case TutorialStep::Punch: cue_ = "system/system_punch_pass.wav"; break;
-    case TutorialStep::RocketPunch: cue_ = "system/system_rocket_pass.wav"; break;
-    case TutorialStep::Defense: cue_ = "system/system_defense_pass.wav"; break;
-    case TutorialStep::Dodge: cue_ = "system/system_dodge_pass.wav"; break;
+    case TutorialStep::VisualLink: cue_ = {"system/system_visual_link_pass.wav", TutorialVoiceCueType::System}; break;
+    case TutorialStep::Mobility: cue_ = {"system/system_mobility_pass.wav", TutorialVoiceCueType::System}; break;
+    case TutorialStep::Punch: cue_ = {"system/system_punch_pass.wav", TutorialVoiceCueType::System}; break;
+    case TutorialStep::RocketPunch: cue_ = {"system/system_rocket_pass.wav", TutorialVoiceCueType::System}; break;
+    case TutorialStep::Defense: cue_ = {"system/system_defense_pass.wav", TutorialVoiceCueType::System}; break;
+    case TutorialStep::Dodge: cue_ = {"system/system_dodge_pass.wav", TutorialVoiceCueType::System}; break;
     case TutorialStep::Complete: break;
     }
 }
@@ -61,7 +64,7 @@ void TutorialSession::Advance() {
     case TutorialStep::Defense: step_ = TutorialStep::Dodge; break;
     case TutorialStep::Dodge: step_ = TutorialStep::Complete;
         freePracticeCaptionRemaining_ = 10.0f;
-        cue_ = "system/system_all_green.wav"; break;
+        cue_ = {"system/system_all_green.wav", TutorialVoiceCueType::System}; break;
     case TutorialStep::Complete: break;
     }
     gate_ = 0.5f;
@@ -70,7 +73,8 @@ void TutorialSession::Advance() {
     confirmationPending_ = false;
     lookAngle_ = moveDistance_ = 0.0f;
     leftHit_ = rightHit_ = false;
-    if (step_ != TutorialStep::Complete) cue_ = "personnel.wav";
+    if (step_ != TutorialStep::Complete)
+        cue_ = {"personnel.wav", TutorialVoiceCueType::Stage};
 }
 
 void TutorialSession::Update(float seconds, const GameInput& input,
@@ -98,7 +102,7 @@ void TutorialSession::Update(float seconds, const GameInput& input,
     if (!anyVoicePlaying) {
         reminderRemaining_ = std::max(0.0f, reminderRemaining_ - seconds);
         if (reminderRemaining_ <= 0.0f) {
-            cue_ = "personnel.wav";
+            cue_ = {"personnel.wav", TutorialVoiceCueType::Reminder};
             reminderRemaining_ = 12.0f;
         }
     }
@@ -140,7 +144,7 @@ void TutorialSession::SkipToFreePractice() {
     cockpitConnected_ = true;
     cockpitAlignmentPending_ = false;
     freePracticeCaptionRemaining_ = 10.0f;
-    cue_ = "system/system_all_green.wav";
+    cue_ = {"system/system_all_green.wav", TutorialVoiceCueType::System};
 }
 
 bool TutorialSession::ShouldShowTargets() const {
@@ -180,8 +184,8 @@ const char* TutorialSession::GetInstruction() const {
     return "";
 }
 
-const char* TutorialSession::ConsumeVoiceCue() {
-    const char* result = cue_;
-    cue_ = nullptr;
+TutorialVoiceCue TutorialSession::ConsumeVoiceCue() {
+    const TutorialVoiceCue result = cue_;
+    cue_ = {};
     return result;
 }

@@ -1,5 +1,7 @@
 # Boss 受擊擊退核對（2026-10-15）
 
+> 2026-10-21 設計更新：下文的 Ultimate 推到牆邊行為是歷史紀錄，現已由新需求取代。未致死 Ultimate 使 Boss 以死亡演出的拋起、落地和反彈方式摔倒，但不播放連續小爆炸；倒地停頓 0.55 秒後用 0.80 秒補間起身。致死 Ultimate 直接進入原有死亡演出。普通拳與 Rocket Punch 的擊退規則維持不變。新時間可在 `boss-combat.cfg` 調整。
+
 ## 原版規則
 
 原版 `DirectXGame/Game/CombatScene.cpp` 在普通拳、Rocket Punch、Ultimate 成功傷害 Boss 核心後，呼叫 `Boss::ApplyKnockback`。距離分別為 1.75、2.50、6.0；前兩者衰減 0.18 秒，Ultimate 衰減 0.75 秒。方向是 Boss 中心遠離命中時的拳頭／Ultimate 中心，僅在水平面計算。原版 `Boss::UpdateKnockback` 每個固定步長以剩餘時間比例降低速度，並使用戰場及 Base 的連續邊界判定。Ultimate 命中 Idle、Boxer 或 SpreadCounter 時，另使行為停頓 0.65 秒；正在執行的 Full Barrage 仍依原版優先順序進入。致命一擊改走擊倒飛行，不再套一般擊退。

@@ -30,17 +30,32 @@ void UiDrawList::ImageFrame(std::string_view name, float x, float y,
 void UiDrawList::Text(std::string_view value, float x, float y, float scale, UiColor color) {
     const float glyphWidth = 9.0f * scale;
     const float glyphHeight = 18.0f * scale;
-    const float startX = x;
-    for (const unsigned char glyph : value) {
-        if (glyph == '\n') { x = startX; y += glyphHeight; continue; }
-        if (glyph < 32 || glyph > 126) { x += glyphWidth; continue; }
-        const int index = glyph - 32;
-        const int column = index % 14;
-        const int row = index / 14;
-        commands_.push_back({"debugfont.png", x, y, glyphWidth, glyphHeight,
-            column * 9.0f / 128.0f, row * 18.0f / 128.0f,
-            9.0f / 128.0f, 18.0f / 128.0f, color, false});
-        commands_.back().placement = placement_;
-        x += glyphWidth;
-    }
+    const auto appendGlyphs = [&](float startX, float startY, UiColor tint) {
+        float glyphX = startX;
+        float glyphY = startY;
+        for (const unsigned char glyph : value) {
+            if (glyph == '\n') {
+                glyphX = startX;
+                glyphY += glyphHeight;
+                continue;
+            }
+            if (glyph < 32 || glyph > 126) {
+                glyphX += glyphWidth;
+                continue;
+            }
+            const int index = glyph - 32;
+            const int column = index % 14;
+            const int row = index / 14;
+            commands_.push_back({"debugfont.png", glyphX, glyphY,
+                glyphWidth, glyphHeight, column * 9.0f / 128.0f,
+                row * 18.0f / 128.0f, 9.0f / 128.0f, 18.0f / 128.0f,
+                tint, false});
+            commands_.back().placement = placement_;
+            glyphX += glyphWidth;
+        }
+    };
+    if (textShadowEnabled_)
+        appendGlyphs(x + 1.0f, y + 1.0f,
+            {0.02f, 0.03f, 0.04f, color.a * 0.78f});
+    appendGlyphs(x, y, color);
 }

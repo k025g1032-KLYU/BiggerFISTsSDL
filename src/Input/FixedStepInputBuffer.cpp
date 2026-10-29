@@ -15,6 +15,7 @@ void FixedStepInputBuffer::QueueFrame(const GameInput& input,
     toggleThirdPersonPressed_ |= input.toggleThirdPerson.pressed;
     cycleCockpitModelPressed_ |= input.cycleCockpitModel.pressed;
     toggleCombatDataPressed_ |= input.toggleCombatData.pressed;
+    cycleRadarModePressed_ |= input.cycleRadarMode.pressed;
     dodgePressed_ |= input.dodge.pressed;
     projectileHitPressed_ |= input.testProjectileHit.pressed;
     chargeHitPressed_ |= input.testChargeHit.pressed;
@@ -43,6 +44,7 @@ SimulationStepInput FixedStepInputBuffer::ConsumeStep(int remainingSteps) {
     result.game.toggleThirdPerson.pressed = toggleThirdPersonPressed_;
     result.game.cycleCockpitModel.pressed = cycleCockpitModelPressed_;
     result.game.toggleCombatData.pressed = toggleCombatDataPressed_;
+    result.game.cycleRadarMode.pressed = cycleRadarModePressed_;
     result.game.dodge.pressed = dodgePressed_;
     result.game.testProjectileHit.pressed = projectileHitPressed_;
     result.game.testChargeHit.pressed = chargeHitPressed_;
@@ -60,6 +62,7 @@ SimulationStepInput FixedStepInputBuffer::ConsumeStep(int remainingSteps) {
     toggleThirdPersonPressed_ = false;
     cycleCockpitModelPressed_ = false;
     toggleCombatDataPressed_ = false;
+    cycleRadarModePressed_ = false;
     dodgePressed_ = false;
     projectileHitPressed_ = false;
     chargeHitPressed_ = false;

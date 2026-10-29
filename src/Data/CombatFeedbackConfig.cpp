@@ -25,6 +25,7 @@ constexpr std::array requiredKeys{
     "bossRiserWav", "battleExplosionWav", "bossModeChangeGain",
     "bossCrystalRiserGain", "bossSpreadBurstExplosionGain",
     "shieldedProjectileExplosionGain", "tutorialPersonnelGain",
+    "tutorialRadioBeepGain",
     "systemRestartRumbleLow",
     "systemRestartRumbleHigh", "systemRestartRumbleMs",
     "bossSmallExplosionGain", "bossFinalExplosionGain",
@@ -133,6 +134,7 @@ bool LoadCombatFeedbackConfig(const std::filesystem::path& path,
                 key == "bossSpreadBurstExplosionGain" ||
                 key == "shieldedProjectileExplosionGain" ||
                 key == "tutorialPersonnelGain" ||
+                key == "tutorialRadioBeepGain" ||
                 key == "bossSmallExplosionGain" ||
                 key == "bossFinalExplosionGain" ||
                 key == "bossSharpShieldHitGain" ||
@@ -163,6 +165,8 @@ bool LoadCombatFeedbackConfig(const std::filesystem::path& path,
                 parsed.shieldedProjectileExplosionGain = gain;
             } else if (key == "tutorialPersonnelGain") {
                 parsed.tutorialPersonnelGain = gain;
+            } else if (key == "tutorialRadioBeepGain") {
+                parsed.tutorialRadioBeepGain = gain;
             } else if (key == "bossSmallExplosionGain") {
                 parsed.bossSmallExplosionGain = gain;
             } else if (key == "bossFinalExplosionGain") {

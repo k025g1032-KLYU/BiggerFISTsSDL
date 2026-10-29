@@ -13,6 +13,8 @@ enum class BattleFeedbackEvent {
     BossDamaged,
     BossDefeatSmallExplosion,
     BossDefeated,
+    GeneratorDamaged,
+    GeneratorDestroyed,
     BaseDamaged,
     EnemyLanded,
     ChargePreparing,

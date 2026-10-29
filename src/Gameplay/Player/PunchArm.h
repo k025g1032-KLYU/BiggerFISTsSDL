@@ -36,6 +36,13 @@ struct RocketPreviewTrajectory {
     float flightDistance = 0.0f;
 };
 
+struct RocketAimTrajectory {
+    Vector3 start{};
+    Vector3 direction{};
+    float flightDistance = 0.0f;
+    float damageDistance = 0.0f;
+};
+
 class PunchArm {
 public:
     explicit PunchArm(PunchArmSide side, PlayerCombatConfig config = {});
@@ -45,6 +52,7 @@ public:
         const PunchArmInput& input, bool allowNewCharge = true);
     void BeginUltimateReturn(const Vector3& splitPosition,
         const Vector3& flightDirection, float bodyYaw);
+    void SetDefenseBarrierActive(bool active);
 
     PunchArmState GetState() const { return state_; }
     PunchArmAttackType GetAttackType() const { return attackType_; }
@@ -72,6 +80,8 @@ public:
     float GetRocketFlameScale() const;
     bool IsUltimateDocking() const;
     RocketPreviewTrajectory GetRocketPreviewTrajectory(
+        const Vector3& playerPosition, float bodyYaw) const;
+    RocketAimTrajectory GetRocketAimTrajectory(
         const Vector3& playerPosition, float bodyYaw) const;
 
 private:
@@ -123,4 +133,6 @@ private:
     Vector3 returnPhaseStartPosition_{};
     RocketReturnPhase rocketReturnPhase_ = RocketReturnPhase::TurnUp;
     bool ultimateReturn_ = false;
+    bool defenseBarrierActive_ = true;
+    float battlefieldMinimumZ_ = -16.0f;
 };

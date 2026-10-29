@@ -23,8 +23,13 @@ struct UiCommand {
 
 class UiDrawList {
 public:
-    void Clear() { commands_.clear(); placement_ = UiPlacement::Safe; }
+    void Clear() {
+        commands_.clear();
+        placement_ = UiPlacement::Safe;
+        textShadowEnabled_ = false;
+    }
     void SetPlacement(UiPlacement placement) { placement_ = placement; }
+    void SetTextShadowEnabled(bool enabled) { textShadowEnabled_ = enabled; }
     void Image(std::string_view name, float x, float y, float width, float height,
         UiColor color = {}, bool cropStory = false);
     void ImageFrame(std::string_view name, float x, float y, float width,
@@ -38,6 +43,7 @@ public:
 private:
     std::vector<UiCommand> commands_;
     UiPlacement placement_ = UiPlacement::Safe;
+    bool textShadowEnabled_ = false;
 };
 
 class UiRenderer {

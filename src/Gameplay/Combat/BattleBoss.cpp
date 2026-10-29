@@ -1,7 +1,9 @@
 #include "Gameplay/Combat/BattleBoss.h"
 
 #include "Collision/Collision.h"
+#include "Gameplay/Combat/BattleProjectileMotion.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
+#include "World/DefenseLayout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +28,12 @@ Vector3 BlendPosition(const Vector3& current, const Vector3& target,
     return {current.x + (target.x - current.x) * amount,
         current.y + (target.y - current.y) * amount,
         current.z + (target.z - current.z) * amount};
+}
+
+float CrystalRiseDistance(float baseWorldY, float launchTime,
+    const BossCombatConfig& config) {
+    return std::min(config.crystalLaunchSpeed * launchTime,
+        std::max(0.0f, config.crystalExitWorldY - baseWorldY));
 }
 
 Vector3 TipToward(const Vector3& root, const Vector3& target,
@@ -88,10 +96,10 @@ void BattleBoss::Reset(const Vector3& position) {
     knockbackRemaining_ = 0.0f;
     knockbackDuration_ = 0.0f;
     staggerRemaining_ = 0.0f;
-    ultimateWallCarryDirection_ = {0.0f, 0.0f, 1.0f};
-    ultimateWallCarrySpeed_ = 0.0f;
-    ultimateWallCarryActive_ = false;
-    ultimateWallImpactPauseRemaining_ = 0.0f;
+    ultimateRecoveryTime_ = 0.0f;
+    ultimateRecoveryStartY_ = 0.0f;
+    ultimateRecoveryStartPitch_ = 0.0f;
+    ultimateRecoveryStartRotation_ = {};
     behaviorRandomState_ = 0x6d2b79f5u;
     lastIdleAction_ = BossMode::Entrance;
     boxerCooldown_ = 0.0f;
@@ -123,13 +131,21 @@ void BattleBoss::Reset(const Vector3& position) {
     boxerVisualDirection_ = {};
     boxerEntryDashDistance_ = 0.0f;
     boxerClosingStepCooldown_ = 0.0f;
+    boxerOrbitSide_ = 1.0f;
+    boxerPunchDodgeTimer_ = 0.0f;
+    boxerPunchDodgePending_ = false;
+    wasPlayerPunchCharged_.fill(false);
     usedBoxerEntryDash_ = false;
     boxerCombatStarted_ = false;
     boxerEntryDirection_ = {};
     needleDashComplete_ = false;
+    needleDashDirectionLocked_ = false;
+    needleDashRemaining_ = 0.0f;
     needleVisualInitialized_ = false;
     needleVisualDirection_ = {};
     needleVisualTarget_ = {};
+    needleVisualLocalStart_.fill({});
+    needleVisualLocalRotation_.fill({});
     needleVisualStart_.fill({});
     needleVisualPullback_.fill({});
     needleVisualCurrent_.fill({});
@@ -148,6 +164,8 @@ void BattleBoss::Reset(const Vector3& position) {
     attackRegistered_ = false;
     needleComboPending_ = false;
     needleComboUsed_ = false;
+    needleComboRepeatCheckTimer_ = 0.0f;
+    needleComboRandomState_ = 0x9e3779b9u;
     fullBarragePending_ = false;
     fullBarrageUsed_ = false;
     fullBarrageDamageLocked_ = false;
@@ -155,7 +173,13 @@ void BattleBoss::Reset(const Vector3& position) {
     idleStrafeSide_ = 1.0f;
     spreadPressureTimer_ = 0.0f;
     spreadCooldown_ = 0.0f;
-    spreadPressureArmed_ = true;
+    spreadRepositionCooldown_ = 0.0f;
+    spreadHitPressureTimer_ = 0.0f;
+    spreadHitPressureCount_ = 0;
+    spreadCounterPhase_ = SpreadCounterPhase::Inactive;
+    spreadCounterTime_ = 0.0f;
+    spreadCounterDirection_ = {};
+    spreadPressureArmed_ = false;
     crystalSpikeTimer_ = config_.crystalSpikeInitialDelay;
     crystalCubeTimer_ = config_.crystalCubeInitialDelay;
     chargedRocketAimTimers_.fill(0.0f);
@@ -168,7 +192,7 @@ void BattleBoss::Reset(const Vector3& position) {
     beganCrystalLaunchThisStep_ = false;
     beganChargeThisStep_ = false;
     beganStrikeThisStep_ = false;
-    lastPlayerPosition_ = {};
+    lastPlayerPosition_ = position;
     defeatVelocity_ = {};
     defeatRotation_ = {};
     defeatStartPitch_ = 0.0f;
@@ -315,16 +339,19 @@ BossVisualPose BattleBoss::CalculateTargetVisualPose() const {
                 offsetX * sine + offsetZ * cosine};
             pose.cones[index].translation = {};
         }
-    } else if (mode_ == BossMode::SpreadCounter) {
-        const float spinTime = modeTime_ - config_.spreadWindupDuration;
+    } else if (mode_ == BossMode::SpreadCounter &&
+        spreadCounterPhase_ == SpreadCounterPhase::Spinning) {
+        const float spinTime = spreadCounterTime_ -
+            config_.spreadWindupDuration;
         if (spinTime > 0.0f) {
             pose.spreadSpin = std::clamp(spinTime /
                 config_.spreadSpinDuration, 0.0f, 1.0f) *
-                4.0f * pi;
+                config_.spreadRotationCount * 2.0f * pi;
         }
     } else if (mode_ == BossMode::FullBarrage) {
         pose.rootRotation.x = barragePitch_;
-    } else if (mode_ == BossMode::Defeating || mode_ == BossMode::Defeated) {
+    } else if (mode_ == BossMode::Defeating || mode_ == BossMode::Defeated ||
+        IsUltimateKnockedDown()) {
         pose.rootRotation.x = defeatStartPitch_ + defeatRotation_.x;
         pose.rootRotation.y += defeatRotation_.y;
         pose.rootRotation.z = defeatRotation_.z;
@@ -332,12 +359,12 @@ BossVisualPose BattleBoss::CalculateTargetVisualPose() const {
     for (std::size_t index = 0; index < pose.spikes.size(); ++index) {
         const float angle = crystalAngle_ + 2.0f * pi *
             static_cast<float>(index) / static_cast<float>(pose.spikes.size());
-        const float progress = std::clamp(spikeSlots_[index].launchTime /
-            std::max(0.001f, config_.crystalLaunchDuration), 0.0f, 1.0f);
+        const float localY = std::sin(angle) * config_.crystalHaloRadius;
+        const float rise = CrystalRiseDistance(position_.y + localY,
+            spikeSlots_[index].launchTime, config_);
         pose.spikes[index] = {{
             std::cos(angle) * config_.crystalHaloRadius,
-            std::sin(angle) * config_.crystalHaloRadius +
-                config_.crystalLaunchHeight * progress,
+            localY + rise,
             config_.crystalHaloBackOffset},
             {0.0f, 0.0f, angle - pi * 0.5f}};
     }
@@ -345,12 +372,13 @@ BossVisualPose BattleBoss::CalculateTargetVisualPose() const {
         const float angle = crystalAngle_ + pi /
             static_cast<float>(pose.cubes.size()) + 2.0f * pi *
             static_cast<float>(index) / static_cast<float>(pose.cubes.size());
-        const float progress = std::clamp(cubeSlots_[index].launchTime /
-            std::max(0.001f, config_.crystalLaunchDuration), 0.0f, 1.0f);
+        const float localY = std::sin(angle) *
+            config_.crystalHaloRadius * 0.76f;
+        const float rise = CrystalRiseDistance(position_.y + localY,
+            cubeSlots_[index].launchTime, config_);
         pose.cubes[index] = {{
             std::cos(angle) * config_.crystalHaloRadius * 0.76f,
-            std::sin(angle) * config_.crystalHaloRadius * 0.76f +
-                config_.crystalLaunchHeight * progress,
+            localY + rise,
             config_.crystalHaloBackOffset},
             {crystalAngle_ * 0.55f, -crystalAngle_,
                 static_cast<float>(index) * 0.45f}};
@@ -406,31 +434,98 @@ void BattleBoss::InitializeNeedleVisual(const Vector3& playerPosition) {
     visualYaw_ = std::atan2(needleVisualDirection_.x,
         needleVisualDirection_.z) + std::numbers::pi_v<float>;
     const BossVisualPose basePose = CalculateTargetVisualPose();
+    for (std::size_t index = 0; index < needleVisualLocalStart_.size(); ++index) {
+        needleVisualLocalStart_[index] = basePose.cones[index].translation;
+        needleVisualLocalRotation_[index] = basePose.cones[index].rotation;
+    }
+    UpdateNeedleVisualAnchors();
+    needleVisualCurrent_ = needleVisualStart_;
+    needleVisualInitialized_ = true;
+}
+
+void BattleBoss::UpdateNeedleVisualAnchors() {
     const float sine = std::sin(visualYaw_);
     const float cosine = std::cos(visualYaw_);
     for (std::size_t index = 0; index < needleVisualStart_.size(); ++index) {
-        const Vector3& local = basePose.cones[index].translation;
+        const Vector3& local = needleVisualLocalStart_[index];
         needleVisualStart_[index] = {
             position_.x + local.x * cosine + local.z * sine,
             position_.y + local.y,
             position_.z - local.x * sine + local.z * cosine};
         needleVisualPullback_[index] = {
-            needleVisualStart_[index].x - needleVisualDirection_.x *
-                config_.needlePullbackDistance,
+            needleVisualStart_[index].x + sine * config_.needlePullbackDistance,
             needleVisualStart_[index].y,
-            needleVisualStart_[index].z - needleVisualDirection_.z *
-                config_.needlePullbackDistance};
-        needleVisualCurrent_[index] = needleVisualStart_[index];
+            needleVisualStart_[index].z + cosine * config_.needlePullbackDistance};
     }
-    needleVisualInitialized_ = true;
+}
+
+void BattleBoss::TranslateNeedleVisual(const Vector3& movement) {
+    if (mode_ != BossMode::NeedleCombo || !needleVisualInitialized_) return;
+    const auto translate = [&movement](Vector3& point) {
+        point.x += movement.x;
+        point.y += movement.y;
+        point.z += movement.z;
+    };
+    for (std::size_t index = 0; index < needleVisualCurrent_.size(); ++index) {
+        translate(needleVisualStart_[index]);
+        translate(needleVisualPullback_[index]);
+        translate(needleVisualCurrent_[index]);
+    }
+    translate(needleVisualTarget_);
+    translate(strikePrevious_);
+}
+
+Vector3 BattleBoss::GetNeedleComboTipPosition(std::size_t index) const {
+    const Vector3& angle = needleVisualLocalRotation_[index];
+    const float sineZ = std::sin(angle.z);
+    const float cosineZ = std::cos(angle.z);
+    const float sineX = std::sin(angle.x);
+    const float cosineX = std::cos(angle.x);
+    const float sineY = std::sin(angle.y);
+    const float cosineY = std::cos(angle.y);
+    Vector3 tip{0.0f, 0.0f, -config_.needleComboTipOffset};
+    tip = {tip.x * cosineZ - tip.y * sineZ,
+        tip.x * sineZ + tip.y * cosineZ, tip.z};
+    tip = {tip.x, tip.y * cosineX - tip.z * sineX,
+        tip.y * sineX + tip.z * cosineX};
+    tip = {tip.x * cosineY + tip.z * sineY, tip.y,
+        -tip.x * sineY + tip.z * cosineY};
+    const float sine = std::sin(visualYaw_);
+    const float cosine = std::cos(visualYaw_);
+    const Vector3& root = needleVisualCurrent_[index];
+    return {root.x + tip.x * cosine + tip.z * sine,
+        root.y + tip.y,
+        root.z - tip.x * sine + tip.z * cosine};
 }
 
 void BattleBoss::BeginBehavior(BossMode mode) {
-    if (mode_ == BossMode::Defeating || mode_ == BossMode::Defeated) {
+    if (mode_ == BossMode::Defeating || mode_ == BossMode::Defeated ||
+        IsUltimateKnockedDown()) {
         return;
+    }
+    const bool leavingNeedleCombo = mode_ == BossMode::NeedleCombo &&
+        mode != BossMode::NeedleCombo;
+    if (mode_ == BossMode::Idle && mode != BossMode::Idle) {
+        spreadPressureTimer_ = 0.0f;
+        spreadPressureArmed_ = false;
+        spreadHitPressureTimer_ = 0.0f;
+        spreadHitPressureCount_ = 0;
+    }
+    if (mode_ == BossMode::Boxer && mode != BossMode::Boxer) {
+        boxerPunchDodgePending_ = false;
+        boxerPunchDodgeTimer_ = 0.0f;
+        rocketDodgeTimer_ = 0.0f;
+    }
+    if (mode_ == BossMode::SpreadCounter && mode != BossMode::SpreadCounter) {
+        spreadCounterPhase_ = SpreadCounterPhase::Inactive;
+        spreadCounterTime_ = 0.0f;
     }
     if (mode == BossMode::SpreadCounter) {
         spreadStartCones_ = visualCones_;
+        if (spreadCounterPhase_ == SpreadCounterPhase::Inactive) {
+            spreadCounterPhase_ = SpreadCounterPhase::Spinning;
+            spreadCounterTime_ = 0.0f;
+        }
     }
     mode_ = mode;
     switch (mode) {
@@ -467,6 +562,12 @@ void BattleBoss::BeginBehavior(BossMode mode) {
         nextSpikeSlot_ = nextCubeSlot_ = 0;
         break;
     case BossMode::Idle:
+        spreadPressureArmed_ = std::hypot(
+            lastPlayerPosition_.x - position_.x,
+            lastPlayerPosition_.z - position_.z) >=
+            config_.spreadPressureRearmDistance;
+        needlePose_ = BossNeedlePose::Spread;
+        break;
     case BossMode::SpreadCounter:
         needlePose_ = BossNeedlePose::Spread;
         break;
@@ -476,6 +577,8 @@ void BattleBoss::BeginBehavior(BossMode mode) {
         break;
     case BossMode::Defeating:
     case BossMode::Defeated:
+    case BossMode::UltimateKnockdown:
+    case BossMode::UltimateRecovering:
         break;
     }
     modeTime_ = 0.0f;
@@ -485,6 +588,7 @@ void BattleBoss::BeginBehavior(BossMode mode) {
     activeAttackId_ = 0;
     strikeTime_ = 0.0f;
     if (mode == BossMode::Boxer) {
+        boxerOrbitSide_ = -boxerOrbitSide_;
         boxerPhase_ = BoxerPhase::Approaching;
         boxerPhaseTime_ = 0.0f;
         boxerEntryDashDistance_ = 0.0f;
@@ -493,12 +597,21 @@ void BattleBoss::BeginBehavior(BossMode mode) {
         boxerCombatStarted_ = false;
     } else if (mode == BossMode::NeedleCombo) {
         needleDashComplete_ = false;
+        needleDashDirectionLocked_ = false;
+        needleDashRemaining_ = 0.0f;
         needleVisualInitialized_ = false;
         strikePrevious_ = position_;
         needleFirstHit_ = false;
         needleFirstAttackId_ = 0;
         needleImpactTime_ = 0.0f;
         needleImpactAttackId_ = 0;
+    }
+    if (leavingNeedleCombo) {
+        needleVisualInitialized_ = false;
+        const BossVisualPose nextPose = CalculateTargetVisualPose();
+        visualCones_ = nextPose.cones;
+        visualCoreRotation_ = nextPose.coreRotation;
+        previousVisualPose_ = GetVisualPose();
     }
 }
 
@@ -574,6 +687,31 @@ void BattleBoss::ChooseIdleAction(const Vector3& playerPosition,
     }
 }
 
+bool BattleBoss::BeginSpreadCounter(const Vector3& playerPosition) {
+    if (mode_ != BossMode::Idle) return false;
+    const float dx = playerPosition.x - position_.x;
+    const float dz = playerPosition.z - position_.z;
+    const float distance = std::hypot(dx, dz);
+    if (distance <= 0.00001f ||
+        distance > config_.spreadPressureDistance) return false;
+    if (spreadCooldown_ <= 0.0f) {
+        spreadCounterPhase_ = SpreadCounterPhase::Spinning;
+    } else {
+        if (spreadRepositionCooldown_ > 0.0f) return false;
+        spreadRepositionCooldown_ = config_.spreadRepositionCooldown;
+        spreadCounterPhase_ = SpreadCounterPhase::Repositioning;
+        idleStrafeSide_ = -idleStrafeSide_;
+        spreadCounterDirection_ = {-dz / distance * idleStrafeSide_,
+            0.0f, dx / distance * idleStrafeSide_};
+    }
+    spreadPressureTimer_ = 0.0f;
+    spreadHitPressureTimer_ = 0.0f;
+    spreadHitPressureCount_ = 0;
+    spreadCounterTime_ = 0.0f;
+    BeginBehavior(BossMode::SpreadCounter);
+    return true;
+}
+
 void BattleBoss::BeginCruise(const Vector3& playerPosition) {
     BeginBehavior(BossMode::Cruise);
     cruisePhase_ = CruisePhase::TakingOff;
@@ -616,7 +754,7 @@ bool BattleBoss::SelectCruiseTarget(const Vector3& playerPosition,
         config_.cruiseCandidateWallMargin;
     const float maximumX = 24.0f - config_.coreRadius -
         config_.cruiseCandidateWallMargin;
-    const float minimumZ = -16.0f + config_.coreRadius +
+    const float minimumZ = battlefieldMinimumZ_ + config_.coreRadius +
         config_.cruiseCandidateWallMargin;
     const float maximumZ = 42.0f - config_.coreRadius -
         config_.cruiseCandidateWallMargin;
@@ -639,8 +777,10 @@ bool BattleBoss::SelectCruiseTarget(const Vector3& playerPosition,
         const Vector3 candidate{centerX + xSign * halfWidth * xFactors[index],
             config_.hoverHeight,
             centerZ + zSign * halfDepth * zFactors[index]};
-        if (std::hypot(candidate.x, candidate.z + 16.0f) <
-            7.0f + config_.coreRadius + config_.cruiseCandidateBaseMargin) {
+        if (std::hypot(candidate.x - DefenseLayout::kBasePosition.x,
+                candidate.z - DefenseLayout::kBasePosition.z) <
+            DefenseLayout::kBaseRadius + config_.coreRadius +
+                config_.cruiseCandidateBaseMargin) {
             continue;
         }
         const float playerDistance = std::hypot(candidate.x - playerPosition.x,
@@ -788,10 +928,9 @@ void BattleBoss::UpdateCrystals(float seconds,
                     forwardZ * config_.crystalHaloBackOffset};
             if (slot.launchTime > 0.0f) {
                 slot.launchTime += seconds;
-                const float progress = std::min(1.0f, slot.launchTime /
-                    config_.crystalLaunchDuration);
-                slot.position.y += progress * config_.crystalLaunchHeight;
-                if (progress >= 1.0f) {
+                slot.position.y += CrystalRiseDistance(slot.position.y,
+                    slot.launchTime, config_);
+                if (slot.position.y >= config_.crystalExitWorldY) {
                     const bool spike = type == BossAttackType::CrystalSpike;
                     const std::uint32_t sequence = spike
                         ? spikeShotSequence_++ : cubeShotSequence_++;
@@ -804,13 +943,10 @@ void BattleBoss::UpdateCrystals(float seconds,
                         minimumX + (maximumX - minimumX) * laneRatio,
                         config_.hoverHeight,
                         42.0f + config_.crystalRemoteSpawnMargin};
-                    const Vector3 towardBase{-spawn.x, 0.0f, -16.0f - spawn.z};
-                    const float distance = std::hypot(towardBase.x, towardBase.z);
                     BossAttackEvent shot{type, spawn};
-                    shot.direction = distance > 0.00001f
-                        ? Vector3{towardBase.x / distance, 0.0f,
-                            towardBase.z / distance}
-                        : Vector3{0.0f, 0.0f, -1.0f};
+                    shot.direction = DirectionToProjectileTarget(spawn,
+                        DefenseLayout::kGeneratorPosition,
+                        ProjectileAimPlane::Horizontal);
                     shot.oscillationPhase = spike ? 0.0f
                         : static_cast<float>(sequence) *
                             std::numbers::pi_v<float> * 0.5f;
@@ -947,13 +1083,20 @@ void BattleBoss::UpdateFullBarrage(float seconds,
 }
 
 bool BattleBoss::UpdateRocketDodge(float seconds,
-    const Vector3& playerPosition, const BossPlayerThreat& threat) {
+    const Vector3& playerPosition, const BossPlayerThreat& threat,
+    bool punchChargeBegan) {
     bool confirmedAim = false;
+    const bool canReactToAim = mode_ == BossMode::Idle ||
+        (mode_ == BossMode::Boxer &&
+            (boxerPhase_ == BoxerPhase::Approaching ||
+                boxerPhase_ == BoxerPhase::Orbiting ||
+                boxerPhase_ == BoxerPhase::ClosingStep));
     for (std::size_t arm = 0; arm < chargedRocketAimTimers_.size(); ++arm) {
         if (!threat.isRocketCharged[arm]) {
             chargedRocketAimTimers_[arm] = 0.0f;
             evaluatedChargedRocketAim_[arm] = false;
-        } else if (!threat.isChargedRocketAimedAtCore[arm] ||
+        } else if (!canReactToAim ||
+            !threat.isChargedRocketAimedAtCore[arm] ||
             evaluatedChargedRocketAim_[arm]) {
             chargedRocketAimTimers_[arm] = 0.0f;
         } else {
@@ -965,15 +1108,44 @@ bool BattleBoss::UpdateRocketDodge(float seconds,
             }
         }
     }
-    if (rocketDodgeTimer_ > 0.0f) {
-        const float dodgeStep = std::min(rocketDodgeTimer_, seconds);
-        rocketDodgeTimer_ = std::max(0.0f,
-            rocketDodgeTimer_ - seconds);
+    const bool canQueueBoxerDodge = mode_ == BossMode::Boxer &&
+        (boxerPhase_ == BoxerPhase::Approaching ||
+            boxerPhase_ == BoxerPhase::Orbiting ||
+            boxerPhase_ == BoxerPhase::ClosingStep ||
+            boxerPhase_ == BoxerPhase::Recovering);
+    const bool isBoxerAttacking = mode_ == BossMode::Boxer &&
+        (boxerPhase_ == BoxerPhase::EntryDashing ||
+            boxerPhase_ == BoxerPhase::WindingUp ||
+            boxerPhase_ == BoxerPhase::Holding ||
+            boxerPhase_ == BoxerPhase::Striking ||
+            boxerPhase_ == BoxerPhase::Recovering);
+    if (punchChargeBegan && canQueueBoxerDodge &&
+        !boxerPunchDodgePending_ &&
+        boxerRocketDodgeCooldown_ <= 0.0f) {
+        boxerPunchDodgePending_ = true;
+        boxerPunchDodgeTimer_ = 0.0f;
+    }
+    if (boxerPunchDodgePending_) boxerPunchDodgeTimer_ += seconds;
+    const auto moveDodge = [&](float duration) {
+        const float dodgeStep = std::min(duration, seconds);
         const Vector3 toPlayer = DirectionTo(position_, playerPosition);
-        position_.x -= toPlayer.z * idleStrafeSide_ *
+        const float side = mode_ == BossMode::Boxer
+            ? boxerOrbitSide_ : idleStrafeSide_;
+        position_.x -= toPlayer.z * side *
             rocketDodgeSpeed_ * dodgeStep;
-        position_.z += toPlayer.x * idleStrafeSide_ *
+        position_.z += toPlayer.x * side *
             rocketDodgeSpeed_ * dodgeStep;
+        rocketDodgeTimer_ = std::max(0.0f, duration - seconds);
+        if (rocketDodgeTimer_ <= 0.0f && mode_ == BossMode::Boxer &&
+            boxerPhase_ == BoxerPhase::Evading) {
+            boxerPhase_ = BoxerPhase::Orbiting;
+            boxerPhaseTime_ = 0.0f;
+            attackTimer_ = config_.boxerStrikeInterval *
+                config_.boxerPostDodgeAttackProgress;
+        }
+    };
+    if (rocketDodgeTimer_ > 0.0f) {
+        moveDodge(rocketDodgeTimer_);
         return true;
     }
     if (mode_ == BossMode::Idle &&
@@ -986,19 +1158,27 @@ bool BattleBoss::UpdateRocketDodge(float seconds,
         beganRocketDodgeThisStep_ = true;
         return true;
     }
-    if (mode_ == BossMode::Boxer && confirmedAim &&
-        (boxerPhase_ == BoxerPhase::Approaching ||
-            boxerPhase_ == BoxerPhase::Orbiting ||
-            boxerPhase_ == BoxerPhase::ClosingStep ||
-            boxerPhase_ == BoxerPhase::Recovering) &&
-        rocketDodgeCooldown_ <= 0.0f &&
+    const bool punchDodgeReady = boxerPunchDodgePending_ &&
+        boxerPunchDodgeTimer_ >= config_.boxerPunchDodgeDelay &&
+        !isBoxerAttacking;
+    const bool rocketDodgeReady = confirmedAim &&
+        canQueueBoxerDodge && !isBoxerAttacking &&
+        rocketDodgeCooldown_ <= 0.0f;
+    if (mode_ == BossMode::Boxer &&
+        (punchDodgeReady || rocketDodgeReady) &&
         boxerRocketDodgeCooldown_ <= 0.0f) {
-        idleStrafeSide_ = -idleStrafeSide_;
+        boxerOrbitSide_ = -boxerOrbitSide_;
         rocketDodgeTimer_ = config_.boxerRocketDodgeDuration;
         rocketDodgeSpeed_ = config_.boxerRocketDodgeSpeed;
-        rocketDodgeCooldown_ = config_.idleRocketDodgeCooldown;
+        boxerPhase_ = BoxerPhase::Evading;
+        boxerPhaseTime_ = 0.0f;
+        boxerPunchDodgePending_ = false;
+        if (rocketDodgeReady) {
+            rocketDodgeCooldown_ = config_.idleRocketDodgeCooldown;
+        }
         boxerRocketDodgeCooldown_ = config_.boxerRocketDodgeCooldown;
         beganRocketDodgeThisStep_ = true;
+        moveDodge(rocketDodgeTimer_);
         return true;
     }
     return false;
@@ -1021,8 +1201,17 @@ bool BattleBoss::ReceiveHit(int damage) {
         needleComboPending_ = true;
     }
     coreHitFlashRemaining_ = hitPoints_ > 0 ? 0.18f : 0.0f;
+    if (mode_ == BossMode::Idle && needlePose_ == BossNeedlePose::Spread) {
+        if (spreadHitPressureTimer_ <= 0.0f) {
+            spreadHitPressureCount_ = 0;
+        }
+        ++spreadHitPressureCount_;
+        spreadHitPressureTimer_ = config_.spreadHitPressureWindow;
+    }
     if (hitPoints_ == 0) {
-        defeatStartPitch_ = CalculateTargetVisualPose().rootRotation.x;
+        const Vector3 previousRootRotation =
+            CalculateTargetVisualPose().rootRotation;
+        defeatStartPitch_ = previousRootRotation.x;
         mode_ = BossMode::Defeating;
         modeTime_ = 0.0f;
         attackRegistered_ = false;
@@ -1042,7 +1231,8 @@ bool BattleBoss::ReceiveHit(int damage) {
         defeatPhaseTime_ = 0.0f;
         defeatSmallExplosionTime_ = 0.0f;
         defeatSmallExplosionCount_ = 0;
-        defeatRotation_ = {};
+        defeatRotation_ = {0.0f,
+            previousRootRotation.y - visualYaw_, previousRootRotation.z};
         const Vector3 direction{position_.x - lastPlayerPosition_.x, 0.0f,
             position_.z - lastPlayerPosition_.z};
         SetDefeatLaunchDirection(direction);
@@ -1053,7 +1243,7 @@ bool BattleBoss::ReceiveHit(int damage) {
 void BattleBoss::ApplyKnockback(const Vector3& impactPosition,
     float distance) {
     if (mode_ == BossMode::Defeating || mode_ == BossMode::Defeated ||
-        distance <= 0.00001f) {
+        IsUltimateKnockedDown() || distance <= 0.00001f) {
         return;
     }
     const float deltaX = position_.x - impactPosition.x;
@@ -1067,29 +1257,34 @@ void BattleBoss::ApplyKnockback(const Vector3& impactPosition,
     knockbackInitialSpeed_ = distance * 2.0f / knockbackDuration_;
 }
 
-void BattleBoss::BeginUltimateWallCarry(const Vector3& direction,
-    float speed) {
-    if (mode_ == BossMode::Defeated || !std::isfinite(speed) ||
-        speed <= 0.00001f || !std::isfinite(direction.x) ||
-        !std::isfinite(direction.z)) {
-        return;
-    }
-    const float length = std::hypot(direction.x, direction.z);
-    if (length <= 0.00001f) {
-        return;
-    }
-    if (mode_ != BossMode::Defeating) {
-        if (mode_ == BossMode::Boxer) boxerNeedleIndex_ = -1;
-        if (mode_ == BossMode::Boxer || mode_ == BossMode::SpreadCounter)
-            BeginBehavior(BossMode::Idle);
-        staggerRemaining_ = config_.ultimateStaggerDuration;
-        needlePose_ = BossNeedlePose::Spread;
-    }
+void BattleBoss::BeginUltimateKnockdown(const Vector3& direction) {
+    if (mode_ == BossMode::Defeating || mode_ == BossMode::Defeated ||
+        IsUltimateKnockedDown() || !std::isfinite(direction.x) ||
+        !std::isfinite(direction.z)) return;
+    defeatStartPitch_ = CalculateTargetVisualPose().rootRotation.x;
+    mode_ = BossMode::UltimateKnockdown;
+    modeTime_ = 0.0f;
+    attackRegistered_ = false;
+    activeAttackId_ = 0;
+    needleImpactAttackId_ = 0;
+    boxerNeedleIndex_ = -1;
+    boxerPunchDodgePending_ = false;
+    boxerPunchDodgeTimer_ = 0.0f;
+    rocketDodgeTimer_ = 0.0f;
+    spreadCounterPhase_ = SpreadCounterPhase::Inactive;
+    spreadCounterTime_ = 0.0f;
+    needlePose_ = BossNeedlePose::Spread;
     knockbackRemaining_ = 0.0f;
-    ultimateWallCarryDirection_ = {direction.x / length, 0.0f,
-        direction.z / length};
-    ultimateWallCarrySpeed_ = speed;
-    ultimateWallCarryActive_ = true;
+    staggerRemaining_ = 0.0f;
+    defeatPhase_ = DefeatPhase::Airborne;
+    defeatPhaseTime_ = 0.0f;
+    defeatRotation_ = {};
+    const float length = std::hypot(direction.x, direction.z);
+    const float unitX = length > 0.00001f ? direction.x / length : 0.0f;
+    const float unitZ = length > 0.00001f ? direction.z / length : 1.0f;
+    defeatVelocity_ = {unitX * config_.defeatLaunchHorizontalSpeed,
+        config_.defeatLaunchUpwardSpeed,
+        unitZ * config_.defeatLaunchHorizontalSpeed};
 }
 
 void BattleBoss::SetDefeatLaunchDirection(const Vector3& direction) {
@@ -1147,23 +1342,38 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
         mode_ == BossMode::Defeated) {
         return attacks;
     }
+    bool punchChargeBegan = false;
+    for (std::size_t arm = 0; arm < threat.isPunchCharged.size(); ++arm) {
+        punchChargeBegan |= threat.isPunchCharged[arm] &&
+            !wasPlayerPunchCharged_[arm];
+    }
+    wasPlayerPunchCharged_ = threat.isPunchCharged;
     previousVisualPose_ = GetVisualPose();
     coreHitFlashRemaining_ = std::max(0.0f,
         coreHitFlashRemaining_ - seconds);
     previousPosition_ = position_;
-    if (ultimateWallCarryActive_) {
-        UpdateUltimateWallCarry(seconds);
-        UpdateVisualPose(seconds);
-        return attacks;
-    }
-    if (ultimateWallImpactPauseRemaining_ > 0.0f) {
-        ultimateWallImpactPauseRemaining_ = std::max(0.0f,
-            ultimateWallImpactPauseRemaining_ - seconds);
+    if (mode_ == BossMode::UltimateRecovering) {
+        ultimateRecoveryTime_ += seconds;
+        const float progress = std::clamp(ultimateRecoveryTime_ /
+            config_.ultimateGetUpDuration, 0.0f, 1.0f);
+        const float eased = progress * progress * (3.0f - 2.0f * progress);
+        position_.y = ultimateRecoveryStartY_ +
+            (config_.hoverHeight - ultimateRecoveryStartY_) * eased;
+        defeatRotation_ = BlendPosition(ultimateRecoveryStartRotation_,
+            {}, eased);
+        defeatStartPitch_ = ultimateRecoveryStartPitch_ * (1.0f - eased);
+        if (progress >= 1.0f) {
+            defeatRotation_ = {};
+            defeatStartPitch_ = 0.0f;
+            mode_ = BossMode::Idle;
+            BeginBehavior(BossMode::Idle);
+        }
         UpdateVisualPose(seconds);
         return attacks;
     }
     if (staggerRemaining_ <= 0.0f) modeTime_ += seconds;
-    if (mode_ == BossMode::Defeating) {
+    if (mode_ == BossMode::Defeating ||
+        mode_ == BossMode::UltimateKnockdown) {
         UpdateDefeat(seconds);
         UpdateVisualPose(seconds);
         return attacks;
@@ -1187,13 +1397,22 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
         visualYaw_ += std::clamp(turn, -5.5f * seconds, 5.5f * seconds);
     }
     spreadCooldown_ = std::max(0.0f, spreadCooldown_ - seconds);
+    spreadRepositionCooldown_ = std::max(0.0f,
+        spreadRepositionCooldown_ - seconds);
+    spreadHitPressureTimer_ = std::max(0.0f,
+        spreadHitPressureTimer_ - seconds);
+    if (spreadHitPressureTimer_ <= 0.0f) {
+        spreadHitPressureCount_ = 0;
+    }
     boxerCooldown_ = std::max(0.0f, boxerCooldown_ - seconds);
     chargeCooldown_ = std::max(0.0f, chargeCooldown_ - seconds);
     cruiseCooldown_ = std::max(0.0f, cruiseCooldown_ - seconds);
     rocketDodgeCooldown_ = std::max(0.0f,
         rocketDodgeCooldown_ - seconds);
-    boxerRocketDodgeCooldown_ = std::max(0.0f,
-        boxerRocketDodgeCooldown_ - seconds);
+    if (mode_ == BossMode::Boxer) {
+        boxerRocketDodgeCooldown_ = std::max(0.0f,
+            boxerRocketDodgeCooldown_ - seconds);
+    }
     if (fullBarragePending_ && mode_ != BossMode::Entrance) {
         fullBarragePending_ = false;
         fullBarrageUsed_ = true;
@@ -1201,7 +1420,11 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
     } else if (staggerRemaining_ > 0.0f) {
         staggerRemaining_ = std::max(0.0f, staggerRemaining_ - seconds);
         UpdateCrystals(seconds, attacks);
+        const Vector3 beforeKnockback = position_;
         UpdateKnockback(seconds);
+        TranslateNeedleVisual({position_.x - beforeKnockback.x,
+            position_.y - beforeKnockback.y,
+            position_.z - beforeKnockback.z});
         UpdateVisualPose(seconds);
         return attacks;
     } else if (needleComboPending_ && mode_ == BossMode::Idle) {
@@ -1251,15 +1474,12 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                 spreadPressureTimer_ -
                     config_.spreadPressureDecaySpeed * seconds);
         }
-        if (spreadPressureTimer_ >= config_.spreadPressureDuration &&
-            spreadCooldown_ <= 0.0f) {
-            spreadPressureArmed_ = false;
-            spreadPressureTimer_ = 0.0f;
-            spreadCooldown_ = config_.spreadBurstCooldown;
-            BeginBehavior(BossMode::SpreadCounter);
-            break;
+        if (spreadPressureTimer_ >= config_.spreadPressureDuration ||
+            spreadHitPressureCount_ >= config_.spreadHitPressureCount) {
+            if (BeginSpreadCounter(playerPosition)) break;
         }
-        if (UpdateRocketDodge(seconds, playerPosition, threat)) {
+        if (UpdateRocketDodge(seconds, playerPosition, threat,
+                punchChargeBegan)) {
             break;
         }
         idleStrafeTimer_ += seconds;
@@ -1271,7 +1491,9 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
         float moveSpeed = config_.idleMoveSpeed;
         if (distance < config_.chargeMinimumStartDistance) {
             moveDirection = {-toPlayer.x, 0.0f, -toPlayer.z};
-            if (distance <= config_.spreadPressureDistance) {
+            if (distance <= config_.spreadPressureDistance &&
+                (spreadCooldown_ <= 0.0f ||
+                    spreadRepositionCooldown_ <= 0.0f)) {
                 moveSpeed = config_.spreadPressureRetreatSpeed;
             }
         } else if (distance > config_.idleMaximumDistance) {
@@ -1294,7 +1516,21 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                 crystalCubeTimer_ = config_.crystalCubeInterval;
             }
         }
+        needleComboRepeatCheckTimer_ += seconds;
         if (modeTime_ >= config_.idleDecisionInterval) {
+            if (needleComboUsed_ && needleComboRepeatCheckTimer_ >=
+                    config_.needleComboRepeatCheckInterval) {
+                needleComboRepeatCheckTimer_ = 0.0f;
+                needleComboRandomState_ = needleComboRandomState_ *
+                    1664525u + 1013904223u;
+                const float roll = static_cast<float>(
+                    (needleComboRandomState_ >> 8) & 0x00ffffffu) /
+                    16777215.0f;
+                if (roll < config_.needleComboRepeatChance) {
+                    BeginBehavior(BossMode::NeedleCombo);
+                    break;
+                }
+            }
             ChooseIdleAction(playerPosition, distance);
         }
         break;
@@ -1368,7 +1604,8 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
     case BossMode::Boxer: {
         boxerClosingStepCooldown_ = std::max(0.0f,
             boxerClosingStepCooldown_ - seconds);
-        if (UpdateRocketDodge(seconds, playerPosition, threat)) {
+        if (UpdateRocketDodge(seconds, playerPosition, threat,
+                punchChargeBegan)) {
             break;
         }
         const float distance = std::hypot(playerPosition.x - position_.x,
@@ -1476,8 +1713,8 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                     config_.boxerClosingStepCooldown;
                 break;
             }
-            const Vector3 tangent{-direction.z * idleStrafeSide_, 0.0f,
-                direction.x * idleStrafeSide_};
+            const Vector3 tangent{-direction.z * boxerOrbitSide_, 0.0f,
+                direction.x * boxerOrbitSide_};
             const float radial = std::clamp(distance -
                 config_.boxerDesiredDistance, -1.0f, 1.0f);
             const Vector3 move = attackTimer_ >= config_.boxerStrikeInterval &&
@@ -1508,8 +1745,8 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                 boxerPhaseTime_ = 0.0f;
                 break;
             }
-            const Vector3 tangent{-direction.z * idleStrafeSide_, 0.0f,
-                direction.x * idleStrafeSide_};
+            const Vector3 tangent{-direction.z * boxerOrbitSide_, 0.0f,
+                direction.x * boxerOrbitSide_};
             const float moveX = direction.x + tangent.x *
                 config_.boxerClosingStepLateralWeight;
             const float moveZ = direction.z + tangent.z *
@@ -1612,7 +1849,7 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
             boxerPhase_ = BoxerPhase::Orbiting;
             boxerPhaseTime_ = 0.0f;
             attackTimer_ = 0.0f;
-            idleStrafeSide_ = -idleStrafeSide_;
+            boxerOrbitSide_ = -boxerOrbitSide_;
             if (boxerNeedleIndex_ >= 0) {
                 visualCones_[static_cast<std::size_t>(boxerNeedleIndex_)] =
                     CalculateTargetVisualPose().cones[
@@ -1645,6 +1882,7 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
         if (!needleDashComplete_) {
             if (modeTime_ < config_.needleWindupDuration) {
                 strikePrevious_ = position_;
+                UpdateNeedleVisualAnchors();
                 const float progress = std::clamp(modeTime_ /
                     config_.needleWindupDuration, 0.0f, 1.0f);
                 for (std::size_t index = 0;
@@ -1656,30 +1894,45 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                 break;
             }
             if (modeTime_ - seconds < config_.needleWindupDuration) {
+                UpdateNeedleVisualAnchors();
                 needleVisualCurrent_ = needleVisualPullback_;
             }
             strikePrevious_ = position_;
-            const float distance = std::hypot(playerPosition.x - position_.x,
-                playerPosition.z - position_.z);
-            if (distance > config_.needleFrontDistance) {
+            float movementBudget = config_.needleDashSpeed * seconds;
+            if (!needleDashDirectionLocked_) {
+                const float distance = std::hypot(
+                    playerPosition.x - position_.x,
+                    playerPosition.z - position_.z);
                 const Vector3 direction = DirectionTo(position_,
                     playerPosition);
                 needleVisualDirection_ = direction;
                 visualYaw_ = std::atan2(direction.x, direction.z) +
                     std::numbers::pi_v<float>;
-                const float dashDistance = std::min(
-                    config_.needleDashSpeed * seconds,
-                    distance - config_.needleFrontDistance);
-                position_.x += direction.x * dashDistance;
-                position_.z += direction.z * dashDistance;
-                for (Vector3& current : needleVisualCurrent_) {
-                    current.x += direction.x * dashDistance;
-                    current.z += direction.z * dashDistance;
+                const float trackingDistance = std::max(0.0f,
+                    distance - config_.needleTrackingLockDistance);
+                const float trackingStep = std::min(movementBudget,
+                    trackingDistance);
+                position_.x += direction.x * trackingStep;
+                position_.z += direction.z * trackingStep;
+                movementBudget -= trackingStep;
+                if (trackingStep >= trackingDistance) {
+                    needleDashDirectionLocked_ = true;
+                    needleDashRemaining_ = std::max(0.0f,
+                        distance - trackingStep -
+                        config_.needleFrontDistance);
                 }
             }
-            if (std::hypot(playerPosition.x - position_.x,
-                    playerPosition.z - position_.z) >
-                config_.needleFrontDistance + 0.8f) {
+            if (needleDashDirectionLocked_) {
+                const float dashStep = std::min(movementBudget,
+                    needleDashRemaining_);
+                position_.x += needleVisualDirection_.x * dashStep;
+                position_.z += needleVisualDirection_.z * dashStep;
+                needleDashRemaining_ -= dashStep;
+            }
+            UpdateNeedleVisualAnchors();
+            needleVisualCurrent_ = needleVisualPullback_;
+            if (!needleDashDirectionLocked_ ||
+                needleDashRemaining_ > 0.0001f) {
                 break;
             }
             needleDashComplete_ = true;
@@ -1701,6 +1954,8 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                 position_.y,
                 position_.z + needleVisualDirection_.z *
                     config_.needleStrikeOffset};
+            strikePrevious_ = GetNeedleComboTipPosition(
+                static_cast<std::size_t>(attackCount_));
             ++attackCount_;
         }
         bool enteredImpactThisStep = false;
@@ -1713,11 +1968,7 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
             needleVisualCurrent_[visualIndex] = BlendPosition(
                 needleVisualPullback_[visualIndex], needleVisualTarget_,
                 progress);
-            const Vector3& root = needleVisualCurrent_[visualIndex];
-            const Vector3 tip{
-                root.x + needleVisualDirection_.x * config_.needleTipOffset,
-                root.y,
-                root.z + needleVisualDirection_.z * config_.needleTipOffset};
+            const Vector3 tip = GetNeedleComboTipPosition(visualIndex);
             attacks.push_back({BossAttackType::NeedleStrike, tip,
                 strikePrevious_, config_.needleStrikeRadius, activeAttackId_});
             strikePrevious_ = tip;
@@ -1758,37 +2009,69 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
         UpdateFullBarrage(seconds, playerPosition);
         break;
     case BossMode::SpreadCounter:
-        if (!attackRegistered_ && modeTime_ >=
-                config_.spreadWindupDuration + config_.spreadSpinDuration) {
-            attackRegistered_ = true;
-            attacks.push_back({BossAttackType::SpreadBurst, position_});
-        }
-        if (modeTime_ >= config_.spreadWindupDuration +
-                config_.spreadSpinDuration + 1.0f) {
+        spreadCounterTime_ += seconds;
+        if (spreadCounterPhase_ == SpreadCounterPhase::Repositioning) {
+            MoveWithinBattlefield(spreadCounterDirection_,
+                config_.spreadRepositionDistance * seconds /
+                    config_.spreadRepositionDuration);
+            if (spreadCounterTime_ >= config_.spreadRepositionDuration) {
+                BeginBehavior(BossMode::Idle);
+            }
+        } else if (spreadCounterPhase_ == SpreadCounterPhase::Spinning) {
+            if (!attackRegistered_ && spreadCounterTime_ >=
+                    config_.spreadWindupDuration +
+                        config_.spreadSpinDuration) {
+                attackRegistered_ = true;
+                attacks.push_back({BossAttackType::SpreadBurst, position_});
+                spreadCooldown_ = config_.spreadBurstCooldown;
+                spreadCounterPhase_ = SpreadCounterPhase::Recovering;
+                spreadCounterTime_ = 0.0f;
+            }
+        } else if (spreadCounterPhase_ == SpreadCounterPhase::Recovering &&
+            spreadCounterTime_ >= config_.spreadRecoveryDuration) {
             BeginBehavior(BossMode::Idle);
         }
         break;
     case BossMode::Defeating:
         break;
     case BossMode::Defeated:
+    case BossMode::UltimateKnockdown:
+    case BossMode::UltimateRecovering:
         break;
     }
     UpdateCrystals(seconds, attacks);
+    const Vector3 beforeCorrection = position_;
     UpdateKnockback(seconds);
     position_.x = std::clamp(position_.x,
         FirstPersonTuning::kBattlefieldMinimumX + config_.coreRadius,
         FirstPersonTuning::kBattlefieldMaximumX - config_.coreRadius);
     position_.z = std::clamp(position_.z,
-        FirstPersonTuning::kBattlefieldMinimumZ + config_.coreRadius,
+        battlefieldMinimumZ_ + config_.coreRadius,
         FirstPersonTuning::kBattlefieldMaximumZ - config_.coreRadius);
-    const float fromBaseX = position_.x;
-    const float fromBaseZ = position_.z + 16.0f;
+    const float fromBaseX = position_.x - DefenseLayout::kBasePosition.x;
+    const float fromBaseZ = position_.z - DefenseLayout::kBasePosition.z;
     const float fromBaseLength = std::hypot(fromBaseX, fromBaseZ);
-    const float baseClearance = 7.0f + config_.coreRadius;
+    const float baseClearance = DefenseLayout::kBaseRadius + config_.coreRadius;
     if (fromBaseLength > 0.00001f &&
         fromBaseLength < baseClearance) {
-        position_.x = fromBaseX * baseClearance / fromBaseLength;
-        position_.z = -16.0f + fromBaseZ * baseClearance / fromBaseLength;
+        position_.x = DefenseLayout::kBasePosition.x +
+            fromBaseX * baseClearance / fromBaseLength;
+        position_.z = DefenseLayout::kBasePosition.z +
+            fromBaseZ * baseClearance / fromBaseLength;
+    }
+    const Vector3 correction{position_.x - beforeCorrection.x,
+        position_.y - beforeCorrection.y,
+        position_.z - beforeCorrection.z};
+    TranslateNeedleVisual(correction);
+    if (mode_ == BossMode::NeedleCombo) {
+        for (BossAttackEvent& event : attacks) {
+            if (event.type == BossAttackType::NeedleStrike ||
+                event.type == BossAttackType::NeedleImpact) {
+                event.position.x += correction.x;
+                event.position.y += correction.y;
+                event.position.z += correction.z;
+            }
+        }
     }
     UpdateVisualPose(seconds);
     return attacks;
@@ -1801,37 +2084,11 @@ void BattleBoss::UpdateKnockback(float seconds) {
     }
     const float speedRatio = std::clamp(knockbackRemaining_ /
         knockbackDuration_, 0.0f, 1.0f);
-    const Vector3 before = position_;
     const bool reachedBoundary = MoveWithinBattlefield(knockbackDirection_,
         knockbackInitialSpeed_ * speedRatio * seconds);
-    if (mode_ == BossMode::NeedleCombo && needleVisualInitialized_) {
-        for (Vector3& current : needleVisualCurrent_) {
-            current.x += position_.x - before.x;
-            current.z += position_.z - before.z;
-        }
-    }
     knockbackRemaining_ = std::max(0.0f,
         knockbackRemaining_ - seconds);
     if (reachedBoundary) knockbackRemaining_ = 0.0f;
-}
-
-void BattleBoss::UpdateUltimateWallCarry(float seconds) {
-    const Vector3 before = position_;
-    const bool reachedWall = MoveWithinBattlefield(
-        ultimateWallCarryDirection_, ultimateWallCarrySpeed_ * seconds);
-    if (mode_ == BossMode::NeedleCombo && needleVisualInitialized_) {
-        for (Vector3& current : needleVisualCurrent_) {
-            current.x += position_.x - before.x;
-            current.z += position_.z - before.z;
-        }
-    }
-    if (reachedWall) {
-        ultimateWallCarryActive_ = false;
-        if (mode_ == BossMode::Defeating) {
-            ultimateWallImpactPauseRemaining_ =
-                config_.ultimateWallImpactPauseDuration;
-        }
-    }
 }
 
 bool BattleBoss::MoveWithinBattlefield(const Vector3& direction,
@@ -1845,17 +2102,17 @@ bool BattleBoss::MoveWithinBattlefield(const Vector3& direction,
         FirstPersonTuning::kBattlefieldMinimumX + config_.coreRadius,
         FirstPersonTuning::kBattlefieldMaximumX - config_.coreRadius);
     position_.z = std::clamp(position_.z,
-        FirstPersonTuning::kBattlefieldMinimumZ + config_.coreRadius,
+        battlefieldMinimumZ_ + config_.coreRadius,
         FirstPersonTuning::kBattlefieldMaximumZ - config_.coreRadius);
     if (std::abs(position_.x - unclampedX) > 0.00001f ||
         std::abs(position_.z - unclampedZ) > 0.00001f) {
         return true;
     }
 
-    const float baseZ = FirstPersonTuning::kBattlefieldMinimumZ;
-    const float clearance = FirstPersonTuning::kResearchInstituteColliderRadius +
+    const float baseZ = DefenseLayout::kBasePosition.z;
+    const float clearance = DefenseLayout::kBaseRadius +
         config_.coreRadius;
-    const float offsetX = start.x;
+    const float offsetX = start.x - DefenseLayout::kBasePosition.x;
     const float offsetZ = start.z - baseZ;
     const float moveX = position_.x - start.x;
     const float moveZ = position_.z - start.z;
@@ -1885,8 +2142,24 @@ bool BattleBoss::MoveWithinBattlefield(const Vector3& direction,
 void BattleBoss::UpdateDefeat(float seconds) {
     defeatPhaseTime_ += seconds;
     if (defeatPhase_ == DefeatPhase::Pause) {
-        if (defeatPhaseTime_ >= config_.defeatPauseDuration) {
-            mode_ = BossMode::Defeated;
+        const float duration = mode_ == BossMode::UltimateKnockdown
+            ? config_.ultimateKnockdownPauseDuration
+            : config_.defeatPauseDuration;
+        if (defeatPhaseTime_ >= duration) {
+            if (mode_ == BossMode::UltimateKnockdown) {
+                mode_ = BossMode::UltimateRecovering;
+                ultimateRecoveryTime_ = 0.0f;
+                ultimateRecoveryStartY_ = position_.y;
+                ultimateRecoveryStartPitch_ = defeatStartPitch_;
+                constexpr float fullTurn = 2.0f * std::numbers::pi_v<float>;
+                ultimateRecoveryStartRotation_ = {
+                    std::remainder(defeatRotation_.x, fullTurn),
+                    std::remainder(defeatRotation_.y, fullTurn),
+                    std::remainder(defeatRotation_.z, fullTurn)};
+                defeatRotation_ = ultimateRecoveryStartRotation_;
+            } else {
+                mode_ = BossMode::Defeated;
+            }
         }
         return;
     }
@@ -1897,7 +2170,7 @@ void BattleBoss::UpdateDefeat(float seconds) {
     position_.z += defeatVelocity_.z * seconds;
     const float minimumX = -24.0f + config_.coreRadius;
     const float maximumX = 24.0f - config_.coreRadius;
-    const float minimumZ = -16.0f + config_.coreRadius;
+    const float minimumZ = battlefieldMinimumZ_ + config_.coreRadius;
     const float maximumZ = 42.0f - config_.coreRadius;
     if (position_.x < minimumX) {
         position_.x = minimumX;
@@ -1933,6 +2206,7 @@ void BattleBoss::UpdateDefeat(float seconds) {
     defeatRotation_.x += config_.defeatRotationXSpeed * seconds;
     defeatRotation_.y += config_.defeatRotationYSpeed * seconds;
     defeatRotation_.z += config_.defeatRotationZSpeed * seconds;
+    if (mode_ == BossMode::UltimateKnockdown) return;
     defeatSmallExplosionTime_ += seconds;
     if (defeatSmallExplosionTime_ >=
             config_.defeatSmallExplosionInterval) {

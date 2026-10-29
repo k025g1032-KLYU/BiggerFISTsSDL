@@ -24,6 +24,10 @@ Space dodges, Q/E charge ordinary punches, and the left/right mouse buttons
 charge independent Rocket Punches. Hold both mouse buttons to form Ultimate,
 then release to fire. The window title reports phase, HP, base HP, wave, and
 Boss HP. `--first-person-preview` retains its original controls.
+In `--battle-preview=boss`, press C after the Boss entrance to start Needle
+Combo immediately. The same key remains available in free practice after
+spawning the Boss with 0. The test command is ignored during the entrance and
+death sequence, and it does not affect the full-game Boss battle.
 
 ## Gameplay and presentation boundary
 

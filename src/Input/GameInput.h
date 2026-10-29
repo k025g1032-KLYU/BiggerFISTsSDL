@@ -30,6 +30,7 @@ struct GameInput {
     ActionState toggleThirdPerson{};
     ActionState cycleCockpitModel{};
     ActionState toggleCombatData{};
+    ActionState cycleRadarMode{};
     ActionState dodge{};
     ActionState testProjectileHit{};
     ActionState testChargeHit{};

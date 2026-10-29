@@ -35,6 +35,7 @@ struct CombatFeedbackConfig {
     float bossSpreadBurstExplosionGain = 0.0f;
     float shieldedProjectileExplosionGain = 0.0f;
     float tutorialPersonnelGain = 0.0f;
+    float tutorialRadioBeepGain = 0.0f;
     float bossSmallExplosionGain = 0.2f;
     float bossFinalExplosionGain = 0.95f;
     float bossSharpShieldHitGain = 0.45f;

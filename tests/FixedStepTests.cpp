@@ -132,6 +132,7 @@ int main() {
     press.toggleThirdPerson.pressed = true;
     press.cycleCockpitModel.pressed = true;
     press.toggleCombatData.pressed = true;
+    press.cycleRadarMode.pressed = true;
     inputBuffer.QueueFrame(press, 12.0f, -6.0f);
     inputBuffer.QueueFrame({}, 0.0f, 0.0f);
     const SimulationStepInput first = inputBuffer.ConsumeStep(2);
@@ -141,11 +142,13 @@ int main() {
         first.game.toggleThirdPerson.pressed &&
         first.game.cycleCockpitModel.pressed &&
         first.game.toggleCombatData.pressed &&
+        first.game.cycleRadarMode.pressed &&
         !second.game.resetTarget.pressed &&
         !second.game.testChargeHit.pressed &&
         !second.game.toggleThirdPerson.pressed &&
         !second.game.cycleCockpitModel.pressed &&
         !second.game.toggleCombatData.pressed &&
+        !second.game.cycleRadarMode.pressed &&
         std::abs(first.mouseDeltaX - 6.0f) < 0.0001f &&
         std::abs(second.mouseDeltaX - 6.0f) < 0.0001f &&
         std::abs(first.mouseDeltaY + 3.0f) < 0.0001f &&
@@ -157,6 +160,7 @@ int main() {
     const SimulationStepInput afterFocusLoss = inputBuffer.ConsumeStep(1);
     success &= Expect(!afterFocusLoss.game.resetTarget.pressed &&
         !afterFocusLoss.game.testChargeHit.pressed &&
+        !afterFocusLoss.game.cycleRadarMode.pressed &&
         afterFocusLoss.mouseDeltaX == 0.0f && afterFocusLoss.mouseDeltaY == 0.0f,
         "Focus loss clears pending actions and mouse motion");
 

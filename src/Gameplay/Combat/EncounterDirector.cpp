@@ -5,7 +5,6 @@
 #include <utility>
 
 namespace {
-constexpr float kInitialSpawnInterval = 0.55f;
 constexpr float kTimeEpsilon = 0.00001f;
 }
 
@@ -19,12 +18,10 @@ void EncounterDirector::SetConfig(EncounterConfig config) {
 
 void EncounterDirector::Reset() {
     waveIndex_ = 0;
-    spawned_.fill(0);
-    initialSpawned_.fill(0);
-    previousActive_.fill(0);
-    for (auto& timers : respawnTimers_) {
-        timers.clear();
-    }
+    spawned_.clear();
+    initialSpawned_.clear();
+    previousActive_.clear();
+    respawnTimers_.clear();
     initialPlanIndex_ = 0;
     periodicPlanIndex_ = 0;
     spawnTimer_ = 0.0f;
@@ -50,14 +47,24 @@ const BattleWave* EncounterDirector::GetCurrentWave() const {
         ? &config_.waves[waveIndex_] : nullptr;
 }
 
+int EncounterDirector::GetSpawnedCount(BattleEnemyType type) const {
+    const BattleWave* wave = GetCurrentWave();
+    if (!wave) return 0;
+    int count = 0;
+    for (std::size_t index = 0; index < wave->spawns.size(); ++index) {
+        if (index < spawned_.size() && wave->spawns[index].type == type)
+            count += spawned_[index];
+    }
+    return count;
+}
+
 void EncounterDirector::BeginWave(int index) {
     waveIndex_ = index;
-    spawned_.fill(0);
-    initialSpawned_.fill(0);
-    previousActive_.fill(0);
-    for (auto& timers : respawnTimers_) {
-        timers.clear();
-    }
+    const std::size_t groups = config_.waves[index].spawns.size();
+    spawned_.assign(groups, 0);
+    initialSpawned_.assign(groups, 0);
+    previousActive_.assign(groups, 0);
+    respawnTimers_.assign(groups, {});
     initialPlanIndex_ = 0;
     periodicPlanIndex_ = 0;
     initialComplete_ = false;
@@ -66,26 +73,33 @@ void EncounterDirector::BeginWave(int index) {
     spawnTimer_ = config_.waves[index].firstSpawnDelay;
 }
 
-bool EncounterDirector::CanSpawn(BattleEnemyType type,
-    const std::array<int, 3>& active) const {
+bool EncounterDirector::CanSpawn(std::size_t planIndex,
+    const std::vector<int>& active) const {
     const BattleWave* wave = GetCurrentWave();
-    if (wave == nullptr) {
+    if (wave == nullptr || planIndex >= wave->spawns.size()) {
         return false;
     }
-    const int total = active[0] + active[1] + active[2];
+    int total = 0;
+    int typeCount = 0;
+    const BattleEnemyType type = wave->spawns[planIndex].type;
+    for (std::size_t index = 0; index < active.size(); ++index) {
+        total += active[index];
+        if (wave->spawns[index].type == type) typeCount += active[index];
+    }
     const std::size_t index = BattleEnemyTypeIndex(type);
     return total < wave->maximumActive &&
-        active[index] < wave->maximumActiveByType[index];
+        typeCount < wave->maximumActiveByType[index];
 }
 
-bool EncounterDirector::TrySpawn(const EnemySpawnPlan& plan,
-    std::array<int, 3>& active, const Spawn& spawn) {
-    if (!CanSpawn(plan.type, active) || !spawn || !spawn(plan)) {
+bool EncounterDirector::TrySpawn(std::size_t planIndex,
+    std::vector<int>& active, const Spawn& spawn) {
+    const BattleWave* wave = GetCurrentWave();
+    if (!wave || !CanSpawn(planIndex, active) || !spawn ||
+        !spawn(wave->spawns[planIndex], planIndex)) {
         return false;
     }
-    const std::size_t index = BattleEnemyTypeIndex(plan.type);
-    ++spawned_[index];
-    ++active[index];
+    ++spawned_[planIndex];
+    ++active[planIndex];
     return true;
 }
 
@@ -94,8 +108,8 @@ bool EncounterDirector::InitialComplete() const {
     if (wave == nullptr) {
         return true;
     }
-    for (const EnemySpawnPlan& plan : wave->spawns) {
-        if (initialSpawned_[BattleEnemyTypeIndex(plan.type)] < plan.initial) {
+    for (std::size_t index = 0; index < wave->spawns.size(); ++index) {
+        if (initialSpawned_[index] < wave->spawns[index].initial) {
             return false;
         }
     }
@@ -107,15 +121,15 @@ bool EncounterDirector::AllSpawned() const {
     if (wave == nullptr) {
         return true;
     }
-    for (const EnemySpawnPlan& plan : wave->spawns) {
-        if (spawned_[BattleEnemyTypeIndex(plan.type)] < plan.total) {
+    for (std::size_t index = 0; index < wave->spawns.size(); ++index) {
+        if (spawned_[index] < wave->spawns[index].total) {
             return false;
         }
     }
     return true;
 }
 
-void EncounterDirector::Update(float seconds, std::array<int, 3> active,
+void EncounterDirector::Update(float seconds, std::vector<int> active,
     std::size_t projectileCount, const Spawn& spawn) {
     if (!started_ || complete_ || !std::isfinite(seconds) || seconds < 0.0f ||
         std::any_of(active.begin(), active.end(), [](int count) { return count < 0; })) {
@@ -133,8 +147,9 @@ void EncounterDirector::Update(float seconds, std::array<int, 3> active,
         complete_ = true;
         return;
     }
-    for (const EnemySpawnPlan& plan : wave->spawns) {
-        const std::size_t index = BattleEnemyTypeIndex(plan.type);
+    if (active.size() != wave->spawns.size()) return;
+    for (std::size_t index = 0; index < wave->spawns.size(); ++index) {
+        const EnemySpawnPlan& plan = wave->spawns[index];
         auto& timers = respawnTimers_[index];
         const int defeated = std::max(0, previousActive_[index] - active[index]);
         const int available = std::max(0, plan.total - spawned_[index] -
@@ -158,12 +173,11 @@ void EncounterDirector::Update(float seconds, std::array<int, 3> active,
                 const std::size_t planIndex =
                     (initialPlanIndex_ + offset) % wave->spawns.size();
                 const EnemySpawnPlan& plan = wave->spawns[planIndex];
-                const std::size_t index = BattleEnemyTypeIndex(plan.type);
-                if (initialSpawned_[index] >= plan.initial ||
-                    spawned_[index] >= plan.total || !TrySpawn(plan, active, spawn)) {
+                if (initialSpawned_[planIndex] >= plan.initial ||
+                    spawned_[planIndex] >= plan.total || !TrySpawn(planIndex, active, spawn)) {
                     continue;
                 }
-                ++initialSpawned_[index];
+                ++initialSpawned_[planIndex];
                 initialPlanIndex_ = (planIndex + 1) % wave->spawns.size();
                 spawned = true;
                 break;
@@ -173,20 +187,20 @@ void EncounterDirector::Update(float seconds, std::array<int, 3> active,
                 completedInitialThisStep = true;
                 spawnTimer_ = wave->periodicSpawnInterval;
             } else if (spawned) {
-                spawnTimer_ = kInitialSpawnInterval;
+                spawnTimer_ = wave->initialSpawnInterval;
             }
         }
     }
 
     if (initialComplete_) {
-        for (const EnemySpawnPlan& plan : wave->spawns) {
-            const std::size_t index = BattleEnemyTypeIndex(plan.type);
+        for (std::size_t index = 0; index < wave->spawns.size(); ++index) {
+            const EnemySpawnPlan& plan = wave->spawns[index];
             auto& timers = respawnTimers_[index];
             for (auto timer = timers.begin(); timer != timers.end();) {
-                if (*timer > kTimeEpsilon || !CanSpawn(plan.type, active)) {
+                if (*timer > kTimeEpsilon || !CanSpawn(index, active)) {
                     ++timer;
                 } else if (spawned_[index] >= plan.total ||
-                    TrySpawn(plan, active, spawn)) {
+                    TrySpawn(index, active, spawn)) {
                     timer = timers.erase(timer);
                 } else {
                     ++timer;
@@ -201,9 +215,9 @@ void EncounterDirector::Update(float seconds, std::array<int, 3> active,
                     const std::size_t planIndex =
                         (periodicPlanIndex_ + offset) % wave->spawns.size();
                     const EnemySpawnPlan& plan = wave->spawns[planIndex];
-                    const std::size_t index = BattleEnemyTypeIndex(plan.type);
-                    if (spawned_[index] + static_cast<int>(respawnTimers_[index].size()) >=
-                            plan.total || !TrySpawn(plan, active, spawn)) {
+                    if (spawned_[planIndex] +
+                            static_cast<int>(respawnTimers_[planIndex].size()) >=
+                            plan.total || !TrySpawn(planIndex, active, spawn)) {
                         continue;
                     }
                     periodicPlanIndex_ = (planIndex + 1) % wave->spawns.size();
@@ -214,7 +228,8 @@ void EncounterDirector::Update(float seconds, std::array<int, 3> active,
         }
     }
     previousActive_ = active;
-    if (!AllSpawned() || active[0] + active[1] + active[2] > 0 ||
+    if (!AllSpawned() ||
+        std::any_of(active.begin(), active.end(), [](int count) { return count > 0; }) ||
         (wave->waitForProjectiles && projectileCount > 0)) {
         return;
     }

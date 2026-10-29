@@ -31,6 +31,20 @@ int main() {
     bool success = true;
     PunchArm left(PunchArmSide::Left);
     left.Reset(kPlayerPosition, 0.0f);
+    PunchArm rightPreview(PunchArmSide::Right);
+    rightPreview.Reset(kPlayerPosition, 0.0f);
+    const RocketAimTrajectory leftAim = left.GetRocketAimTrajectory(
+        kPlayerPosition, 0.0f);
+    const RocketAimTrajectory rightAim = rightPreview.GetRocketAimTrajectory(
+        kPlayerPosition, 0.0f);
+    const RocketAimTrajectory turnedAim = left.GetRocketAimTrajectory(
+        kPlayerPosition, std::numbers::pi_v<float> * 0.5f);
+    success &= Expect(leftAim.start.x < rightAim.start.x &&
+        std::abs(leftAim.start.y - rightAim.start.y) < 0.001f &&
+        std::abs(leftAim.direction.z - 1.0f) < 0.001f &&
+        std::abs(turnedAim.direction.x - 1.0f) < 0.001f &&
+        turnedAim.start.z > kPlayerPosition.z,
+        "Aim preview uses each fist's dock and current body yaw");
     success &= Expect(left.GetRocketFlameScale() == 0.0f,
         "A ready fist has no rocket flame");
     left.Update(kStep, kPlayerPosition, 0.0f, {false, true});
@@ -100,15 +114,61 @@ int main() {
 
     PunchArm towardBase(PunchArmSide::Left);
     towardBase.Reset(kPlayerPosition, std::numbers::pi_v<float>);
+    const RocketAimTrajectory baseAim = towardBase.GetRocketAimTrajectory(
+        kPlayerPosition, std::numbers::pi_v<float>);
+    const float unrestrictedRange = towardBase.GetRocketPreviewTrajectory(
+        kPlayerPosition, std::numbers::pi_v<float>).flightDistance;
+    success &= Expect(baseAim.flightDistance < unrestrictedRange &&
+        baseAim.damageDistance < baseAim.flightDistance,
+        "Aim preview ends at the Base avoidance boundary and excludes the return step");
     ChargeRocket(towardBase, kPlayerPosition, std::numbers::pi_v<float>);
     towardBase.Update(kStep, kPlayerPosition, std::numbers::pi_v<float>, {});
     bool evacuated = false;
+    float lastDamagingDistance = 0.0f;
     for (int frame = 0; frame < 20 && !evacuated; ++frame) {
         towardBase.Update(kStep, kPlayerPosition, std::numbers::pi_v<float>, {});
+        if (towardBase.IsRocketDamageActiveThisFrame())
+            lastDamagingDistance = towardBase.GetRocketTravelDistance();
         evacuated = towardBase.GetState() == PunchArmState::RocketEvacuating;
     }
     success &= Expect(evacuated && !towardBase.IsRocketDamageActiveThisFrame(),
         "A rocket aimed toward the base begins a safe evacuation return");
+    success &= Expect(std::abs(towardBase.GetRocketTravelDistance() -
+            baseAim.flightDistance) < 0.001f &&
+        std::abs(lastDamagingDistance - baseAim.damageDistance) < 0.001f,
+        "Aim flight and damage ranges match actual fixed-step Rocket travel");
+
+    constexpr Vector3 kSideLanePlayer{15.0f, 1.7f, 0.0f};
+    PunchArm barrierRoute(PunchArmSide::Left);
+    barrierRoute.Reset(kSideLanePlayer, std::numbers::pi_v<float>);
+    const float barrierRange = barrierRoute.GetRocketPreviewTrajectory(
+        kSideLanePlayer, std::numbers::pi_v<float>).flightDistance;
+    barrierRoute.SetDefenseBarrierActive(false);
+    const float openRange = barrierRoute.GetRocketPreviewTrajectory(
+        kSideLanePlayer, std::numbers::pi_v<float>).flightDistance;
+    success &= Expect(openRange > barrierRange + 7.0f,
+        "Breaking the wall extends side-lane Rocket Punch travel to the rear boundary");
+
+    PunchArm airborneRoute(PunchArmSide::Left);
+    airborneRoute.Reset(kSideLanePlayer, std::numbers::pi_v<float>);
+    ChargeRocket(airborneRoute, kSideLanePlayer,
+        std::numbers::pi_v<float>);
+    airborneRoute.Update(kStep, kSideLanePlayer,
+        std::numbers::pi_v<float>, {});
+    for (int frame = 0; frame < 5; ++frame) {
+        airborneRoute.Update(kStep, kSideLanePlayer,
+            std::numbers::pi_v<float>, {});
+    }
+    airborneRoute.SetDefenseBarrierActive(false);
+    bool crossedRemovedWall = false;
+    for (int frame = 0; frame < 120 &&
+            airborneRoute.GetState() == PunchArmState::RocketFlying; ++frame) {
+        airborneRoute.Update(kStep, kSideLanePlayer,
+            std::numbers::pi_v<float>, {});
+        crossedRemovedWall |= airborneRoute.GetFistPosition().z < -16.0f;
+    }
+    success &= Expect(crossedRemovedWall,
+        "An airborne fist recalculates its route when the energy wall disappears");
 
     FirstPersonGame game(GameConfig{}, {0.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{{"target", {0.0f, 4.55f, 8.0f}, 1},

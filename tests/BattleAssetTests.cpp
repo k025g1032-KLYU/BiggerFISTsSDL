@@ -1,9 +1,15 @@
 #include "Data/BattleAssetCatalog.h"
+#include "Data/MeshData.h"
 #include "Data/SceneConfig.h"
 #include "Data/SceneLoader.h"
+#include "World/DefenseLayout.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -46,7 +52,7 @@ int main(int argc, char** argv) {
         std::puts("FAIL: original asset poses or authored origins were not loaded");
         return 1;
     }
-    for (const char* key : {"body", "cloud", "tutorial_banner", "helmet",
+    for (const char* key : {"body", "cloud", "tutorial_banner",
             "shield_one", "shield_two", "shield_three", "explosion_flash",
             "explosion_fire", "explosion_smoke"}) {
         if (catalog.Find(key) == nullptr) {
@@ -55,11 +61,49 @@ int main(int argc, char** argv) {
         }
     }
     const ModelInstance* frontWall = FindModelById(scene, "front_wall");
+    const ModelInstance* rearBoundary = FindModelById(scene, "rear_boundary");
+    const ModelInstance* leftRearWall = FindModelById(scene, "left_wall_rear");
+    const ModelInstance* rightRearWall = FindModelById(scene, "right_wall_rear");
+    const ModelInstance* base = FindModelById(scene, "research_institute");
+    const ModelInstance* generator = FindModelById(scene, "defense_generator");
+    const auto generatorConfig = std::find_if(config.models.begin(),
+        config.models.end(), [](const SceneModelConfig& model) {
+            return model.id == "defense_generator";
+        });
     if (!frontWall || !frontWall->transparent ||
         frontWall->position.z != -16.0f ||
-        scene.models.size() < 26 || meshes.size() < 23) {
+        scene.models.size() < 33 || meshes.size() < 23) {
         std::printf("FAIL: battlefield or model catalog is incomplete: %zu instances, %zu meshes\n",
             scene.models.size(), meshes.size());
+        return 1;
+    }
+    if (!rearBoundary ||
+        rearBoundary->position.z >= DefenseLayout::kRearBoundaryZ ||
+        !leftRearWall || !rightRearWall ||
+        leftRearWall->position.x != DefenseLayout::kWallMinimumX ||
+        rightRearWall->position.x != DefenseLayout::kWallMaximumX) {
+        std::puts("FAIL: opened rear battlefield has no visible wall closure");
+        return 1;
+    }
+    for (int index = 0; index < 4; ++index) {
+        const ModelInstance* floor = FindModelById(scene,
+            "floor_rear_" + std::to_string(index));
+        if (!floor || floor->position.z >= DefenseLayout::kWallZ) {
+            std::puts("FAIL: opened rear battlefield has no floor coverage");
+            return 1;
+        }
+    }
+    if (!base || base->position.x != DefenseLayout::kBasePosition.x ||
+        base->position.y != DefenseLayout::kBasePosition.y ||
+        base->position.z != DefenseLayout::kBasePosition.z ||
+        !generator || generatorConfig == config.models.end() ||
+        generatorConfig->relativeObjPath != "Target/Target.obj" ||
+        generator->position.x != DefenseLayout::kGeneratorPosition.x ||
+        generator->position.y != DefenseLayout::kGeneratorPosition.y ||
+        generator->position.z != DefenseLayout::kGeneratorPosition.z ||
+        generator->position.z != frontWall->position.z ||
+        generator->initialYDegrees != 180.0f) {
+        std::puts("FAIL: Base or defense generator placement does not match the wall prototype");
         return 1;
     }
     constexpr float sideWallZ[] = {-10.0f, 13.0f, 36.0f};
@@ -72,6 +116,42 @@ int main(int argc, char** argv) {
             std::printf("FAIL: side wall tile %d does not match the original centered layout\n", index);
             return 1;
         }
+    }
+    const auto touchesWithoutOverlap = [&](const ModelInstance* oldWall,
+        const ModelInstance* newWall) {
+        if (!oldWall || !newWall ||
+            oldWall->meshIndex >= meshes.size() ||
+            newWall->meshIndex >= meshes.size() ||
+            meshes[oldWall->meshIndex].vertices.empty() ||
+            meshes[newWall->meshIndex].vertices.empty()) return false;
+        const auto zBounds = [&](const ModelInstance* wall) {
+            float minimum = std::numeric_limits<float>::max();
+            float maximum = std::numeric_limits<float>::lowest();
+            for (const MeshVertex& vertex : meshes[wall->meshIndex].vertices) {
+                minimum = std::min(minimum, vertex.position[0]);
+                maximum = std::max(maximum, vertex.position[0]);
+            }
+            const float axisZ = -std::sin(wall->initialYDegrees *
+                std::numbers::pi_v<float> / 180.0f);
+            const float first = wall->position.z +
+                minimum * wall->scale * axisZ;
+            const float second = wall->position.z +
+                maximum * wall->scale * axisZ;
+            return std::pair{std::min(first, second),
+                std::max(first, second)};
+        };
+        const auto [oldNearEnd, oldFarEnd] = zBounds(oldWall);
+        const auto [newNearEnd, newFarEnd] = zBounds(newWall);
+        return oldNearEnd <= oldFarEnd && newNearEnd <= newFarEnd &&
+            std::abs(oldNearEnd - newFarEnd) < 0.001f &&
+            newNearEnd < rearBoundary->position.z;
+    };
+    if (!touchesWithoutOverlap(FindModelById(scene, "left_wall_0"),
+            leftRearWall) ||
+        !touchesWithoutOverlap(FindModelById(scene, "right_wall_0"),
+            rightRearWall)) {
+        std::puts("FAIL: rear side walls overlap or leave a gap at the existing wall seam");
+        return 1;
     }
     std::printf("PASS: %zu battlefield instances and %zu battle meshes loaded\n",
         scene.models.size(), meshes.size());

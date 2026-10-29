@@ -152,12 +152,20 @@ int main(int argc, char** argv) {
         std::puts("FAIL: Boss spread windup skipped its midpoint pose");
         return 1;
     }
-    for (int step = 0; step < 70; ++step) {
+    for (int step = 0; step < 35; ++step) {
         visualBoss.Update(kStep, player);
     }
     if (std::abs(visualBoss.GetVisualPose().spreadSpin -
-            4.0f * std::numbers::pi_v<float>) > 0.001f) {
-        std::puts("FAIL: Boss spread pose snapped back after its spin");
+            config.boss.spreadRotationCount *
+                std::numbers::pi_v<float>) > 0.001f) {
+        std::puts("FAIL: Boss Spread Burst did not make three turns");
+        return 1;
+    }
+    for (int step = 0; step < 40; ++step) {
+        visualBoss.Update(kStep, player);
+    }
+    if (std::abs(visualBoss.GetVisualPose().spreadSpin) > 0.001f) {
+        std::puts("FAIL: Boss Spread Burst kept spinning after release");
         return 1;
     }
     visualBoss.Reset({0.0f, config.boss.hoverHeight, 34.5f});
@@ -187,7 +195,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     bool idleSpikeFired = false;
-    for (int step = 0; step < 110; ++step) {
+    for (int step = 0; step < 180; ++step) {
         idleSpikeFired |= HasAttack(rangedBoss.Update(kStep,
             {0.0f, 1.7f, 0.0f}), BossAttackType::CrystalSpike);
     }
@@ -298,14 +306,168 @@ int main(int argc, char** argv) {
         std::puts("FAIL: Boxer did not evade a sustained charged Rocket aim");
         return 1;
     }
+    BattleBoss punchDodge(dodgeConfig);
+    punchDodge.Reset({0.0f, dodgeConfig.hoverHeight, 12.0f});
+    punchDodge.BeginBehavior(BossMode::Boxer);
+    BossPlayerThreat chargedPunch;
+    chargedPunch.isPunchCharged[0] = true;
+    for (int step = 0; step < 5; ++step) {
+        if (step == 3) chargedPunch.isPunchCharged[1] = true;
+        punchDodge.Update(kStep, player, chargedPunch);
+    }
+    if (punchDodge.IsRocketDodging()) {
+        std::puts("FAIL: Boxer evaded a charged Punch before its warning delay");
+        return 1;
+    }
+    punchDodge.Update(kStep, player, chargedPunch);
+    if (!punchDodge.IsRocketDodging()) {
+        std::puts("FAIL: Boxer did not evade 0.1 seconds after Punch fully charged");
+        return 1;
+    }
+    BattleBoss secondArmDodge(dodgeConfig);
+    secondArmDodge.Reset({0.0f, dodgeConfig.hoverHeight, 12.0f});
+    BossPlayerThreat secondArmThreat;
+    secondArmThreat.isPunchCharged[0] = true;
+    secondArmDodge.Update(kStep, player, secondArmThreat);
+    secondArmDodge.BeginBehavior(BossMode::Boxer);
+    secondArmThreat.isPunchCharged[1] = true;
+    for (int step = 0; step < 5; ++step) {
+        secondArmDodge.Update(kStep, player, secondArmThreat);
+    }
+    if (secondArmDodge.IsRocketDodging()) {
+        std::puts("FAIL: Boxer evaded before the second Punch warning elapsed");
+        return 1;
+    }
+    secondArmDodge.Update(kStep, player, secondArmThreat);
+    if (!secondArmDodge.IsRocketDodging()) {
+        std::puts("FAIL: Boxer ignored the second arm becoming fully charged");
+        return 1;
+    }
+    for (int step = 0; step < 24; ++step) {
+        punchDodge.Update(kStep, player, chargedPunch);
+    }
+    const Vector3 postDodgePlayer{
+        punchDodge.GetPosition().x, 1.7f,
+        punchDodge.GetPosition().z + 6.0f};
+    bool attackedAfterDodge = false;
+    for (int step = 0; step < 34; ++step) {
+        punchDodge.Update(kStep, postDodgePlayer, chargedPunch);
+        attackedAfterDodge |= punchDodge.DidBeginStrikeThisStep();
+    }
+    if (!attackedAfterDodge) {
+        std::puts("FAIL: Boxer did not resume its attack with post-dodge progress");
+        return 1;
+    }
     BattleBoss pressureBoss(config.boss);
     pressureBoss.Reset({0.0f, config.boss.hoverHeight, 20.0f});
     pressureBoss.BeginBehavior(BossMode::Idle);
+    pressureBoss.Update(kStep, {0.0f, 1.7f, 0.0f});
     for (int step = 0; step < 30; ++step) {
         pressureBoss.Update(kStep, player);
     }
     if (pressureBoss.GetMode() != BossMode::SpreadCounter) {
         std::puts("FAIL: nearby player did not trigger Spread Counter");
+        return 1;
+    }
+    BattleBoss noPressureBoss(config.boss);
+    noPressureBoss.Reset({0.0f, config.boss.hoverHeight, 20.0f});
+    noPressureBoss.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 30; ++step) {
+        noPressureBoss.Update(kStep, player);
+    }
+    if (noPressureBoss.GetMode() == BossMode::SpreadCounter) {
+        std::puts("FAIL: Boss used Spread Burst without first arming at range");
+        return 1;
+    }
+    BattleBoss resetPressureBoss(config.boss);
+    resetPressureBoss.Reset({0.0f, config.boss.hoverHeight, 20.0f});
+    resetPressureBoss.BeginBehavior(BossMode::Idle);
+    resetPressureBoss.Update(kStep, {0.0f, 1.7f, 0.0f});
+    for (int step = 0; step < 15; ++step) {
+        resetPressureBoss.Update(kStep, player);
+    }
+    resetPressureBoss.BeginBehavior(BossMode::Cruise);
+    resetPressureBoss.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 15; ++step) {
+        resetPressureBoss.Update(kStep, player);
+    }
+    if (resetPressureBoss.GetMode() == BossMode::SpreadCounter) {
+        std::puts("FAIL: Spread pressure persisted after leaving Idle");
+        return 1;
+    }
+    BattleBoss hitPressureBoss(config.boss);
+    hitPressureBoss.Reset({0.0f, config.boss.hoverHeight, 20.0f});
+    hitPressureBoss.BeginBehavior(BossMode::Idle);
+    if (!hitPressureBoss.ReceiveHit(1) || !hitPressureBoss.ReceiveHit(1)) {
+        std::puts("FAIL: Boss did not accept two core hits");
+        return 1;
+    }
+    hitPressureBoss.Update(kStep, player);
+    if (hitPressureBoss.GetMode() != BossMode::SpreadCounter) {
+        std::puts("FAIL: two quick core hits did not trigger Spread Counter");
+        return 1;
+    }
+    BattleBoss expiredPressureBoss(config.boss);
+    expiredPressureBoss.Reset({0.0f, config.boss.hoverHeight, 20.0f});
+    expiredPressureBoss.BeginBehavior(BossMode::Idle);
+    expiredPressureBoss.ReceiveHit(1);
+    for (int step = 0; step < 80; ++step) {
+        expiredPressureBoss.Update(kStep, player);
+    }
+    expiredPressureBoss.ReceiveHit(1);
+    expiredPressureBoss.Update(kStep, player);
+    if (expiredPressureBoss.GetMode() == BossMode::SpreadCounter) {
+        std::puts("FAIL: core hits outside the pressure window triggered Spread Counter");
+        return 1;
+    }
+    BattleBoss burstCooldownBoss(config.boss);
+    burstCooldownBoss.Reset({0.0f, config.boss.hoverHeight, 20.0f});
+    burstCooldownBoss.BeginBehavior(BossMode::SpreadCounter);
+    int burstCount = 0;
+    for (int step = 0; step < 145; ++step) {
+        burstCount += HasAttack(burstCooldownBoss.Update(kStep, player),
+            BossAttackType::SpreadBurst) ? 1 : 0;
+    }
+    if (burstCount != 1 || burstCooldownBoss.GetMode() != BossMode::Idle) {
+        std::puts("FAIL: Spread Burst did not release once and finish recovery");
+        return 1;
+    }
+    burstCooldownBoss.Update(kStep, {0.0f, 1.7f, 0.0f});
+    const Vector3 beforeReposition = burstCooldownBoss.GetPosition();
+    for (int step = 0; step < 50; ++step) {
+        burstCount += HasAttack(burstCooldownBoss.Update(kStep, player),
+            BossAttackType::SpreadBurst) ? 1 : 0;
+    }
+    if (burstCount != 1 ||
+        std::hypot(burstCooldownBoss.GetPosition().x - beforeReposition.x,
+            burstCooldownBoss.GetPosition().z - beforeReposition.z) < 2.0f) {
+        std::puts("FAIL: Spread Burst cooldown did not cause a side reposition");
+        return 1;
+    }
+    BossCombatConfig repeatConfig = config.boss;
+    repeatConfig.idleDecisionInterval = 0.05f;
+    repeatConfig.idleNoActionRetryInterval = 0.05f;
+    repeatConfig.needleComboRepeatCheckInterval = 0.05f;
+    repeatConfig.needleComboRepeatChance = 1.0f;
+    repeatConfig.nearBoxerWeight = 0.0f;
+    repeatConfig.nearChargeWeight = 0.0f;
+    repeatConfig.nearRangedWeight = 0.0f;
+    repeatConfig.nearCruiseWeight = 0.0f;
+    BattleBoss repeatBoss(repeatConfig);
+    repeatBoss.Reset({0.0f, repeatConfig.hoverHeight, 20.0f});
+    repeatBoss.BeginBehavior(BossMode::Idle);
+    repeatBoss.ReceiveHit(repeatConfig.coreHitPoints / 2);
+    repeatBoss.Update(kStep, player);
+    if (repeatBoss.GetMode() != BossMode::NeedleCombo) {
+        std::puts("FAIL: half-HP Needle Combo did not start");
+        return 1;
+    }
+    repeatBoss.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 6; ++step) {
+        repeatBoss.Update(kStep, player);
+    }
+    if (repeatBoss.GetMode() != BossMode::NeedleCombo) {
+        std::puts("FAIL: used Needle Combo was not eligible for a later repeat");
         return 1;
     }
     boss.BeginBehavior(BossMode::Charge);
@@ -619,6 +781,7 @@ int main(int argc, char** argv) {
     boss.Reset({0.0f, config.boss.hoverHeight, 34.5f});
     boss.BeginBehavior(BossMode::NeedleCombo);
     std::array<Vector3, 3> needleWindupStart{};
+    std::array<Vector3, 3> needleWindupMiddle{};
     for (int step = 0; step < 38; ++step) {
         boss.Update(kStep, player);
         const BossVisualPose pose = boss.GetVisualPose();
@@ -627,6 +790,10 @@ int main(int argc, char** argv) {
                 needleWindupStart[index] =
                     pose.cones[index].rootTranslation;
             }
+        }
+        if (step == 18) {
+            for (std::size_t index = 0; index < 3; ++index)
+                needleWindupMiddle[index] = pose.cones[index].rootTranslation;
         }
         if (step == 37) {
             for (std::size_t index = 0; index < 3; ++index) {
@@ -640,8 +807,141 @@ int main(int argc, char** argv) {
                     std::puts("FAIL: Needle Combo three-cone pullback pose");
                     return 1;
                 }
+                const Vector3& middle = needleWindupMiddle[index];
+                const float middleDistance = std::hypot(
+                    middle.x - start.x, middle.y - start.y,
+                    middle.z - start.z);
+                if (middleDistance < 1.4f || middleDistance > 1.8f) {
+                    std::puts("FAIL: Needle Combo pullback midpoint");
+                    return 1;
+                }
             }
         }
+    }
+    BattleBoss turningNeedle(config.boss);
+    turningNeedle.Reset({0.0f, config.boss.hoverHeight, 34.5f});
+    turningNeedle.BeginBehavior(BossMode::NeedleCombo);
+    for (int step = 0; step < 39; ++step)
+        turningNeedle.Update(kStep, distantPlayer);
+    const float initialNeedleYaw = turningNeedle.GetVisualPose().rootRotation.y;
+    bool turnedWhileDashing = false;
+    bool stayedAttachedWhileDashing = true;
+    for (int step = 0; step < 75 &&
+            !turningNeedle.DidBeginStrikeThisStep(); ++step) {
+        turningNeedle.Update(kStep, {10.0f, player.y, player.z});
+        if (turningNeedle.DidBeginStrikeThisStep()) break;
+        const BossVisualPose pose = turningNeedle.GetVisualPose();
+        turnedWhileDashing |= std::abs(std::remainder(
+            pose.rootRotation.y - initialNeedleYaw,
+            2.0f * std::numbers::pi_v<float>)) > 0.2f;
+        for (std::size_t index = 0; index < 3; ++index) {
+            const float expectedX = index == 0 ? 2.10f :
+                index == 1 ? -2.10f : 0.0f;
+            const float expectedY = index == 2 ? -2.10f : 1.20f;
+            const Vector3& local = pose.cones[index].rootTranslation;
+            stayedAttachedWhileDashing &=
+                std::abs(local.x - expectedX) < 0.002f &&
+                std::abs(local.y - expectedY) < 0.002f &&
+                std::abs(local.z - (2.50f +
+                    config.boss.needlePullbackDistance)) < 0.002f;
+        }
+    }
+    if (!turnedWhileDashing || !stayedAttachedWhileDashing ||
+        !turningNeedle.DidBeginStrikeThisStep()) {
+        std::puts("FAIL: Needle Combo did not carry all three cones through a turning dash");
+        return 1;
+    }
+    BattleBoss lockedNeedle(config.boss);
+    lockedNeedle.Reset({0.0f, config.boss.hoverHeight, 34.5f});
+    lockedNeedle.BeginBehavior(BossMode::NeedleCombo);
+    const Vector3 originalNeedleTarget{0.0f, player.y, 0.0f};
+    bool reachedLockDistance = false;
+    float fastestNeedleStep = 0.0f;
+    for (int step = 0; step < 120; ++step) {
+        const float previousZ = lockedNeedle.GetPosition().z;
+        lockedNeedle.Update(kStep, originalNeedleTarget);
+        fastestNeedleStep = std::max(fastestNeedleStep,
+            previousZ - lockedNeedle.GetPosition().z);
+        if (lockedNeedle.GetPosition().z <=
+                config.boss.needleTrackingLockDistance + 0.001f) {
+            reachedLockDistance = true;
+            break;
+        }
+    }
+    if (!reachedLockDistance || lockedNeedle.DidBeginStrikeThisStep() ||
+        fastestNeedleStep <= config.boss.boxerEntryDashSpeed * kStep ||
+        fastestNeedleStep > config.boss.needleDashSpeed * kStep + 0.001f) {
+        std::puts("FAIL: Needle Combo did not lock its dash before striking");
+        return 1;
+    }
+    const float lockedNeedleX = lockedNeedle.GetPosition().x;
+    const Vector3 lockedNeedleDirection =
+        lockedNeedle.GetNeedleComboDirection();
+    bool lockedNeedleStruck = false;
+    int lockedDashTicks = 0;
+    for (int step = 0; step < 60; ++step) {
+        lockedNeedle.Update(kStep, {10.0f, player.y, 0.0f});
+        ++lockedDashTicks;
+        if (std::abs(lockedNeedle.GetPosition().x - lockedNeedleX) > 0.001f) {
+            std::puts("FAIL: Needle Combo resumed tracking after locking its dash");
+            return 1;
+        }
+        const Vector3& direction = lockedNeedle.GetNeedleComboDirection();
+        if (std::hypot(direction.x - lockedNeedleDirection.x,
+                direction.z - lockedNeedleDirection.z) > 0.001f) {
+            std::puts("FAIL: Needle Combo finisher direction changed after dash lock");
+            return 1;
+        }
+        if (lockedNeedle.DidBeginStrikeThisStep()) {
+            lockedNeedleStruck = true;
+            break;
+        }
+    }
+    const int expectedLockedDashTicks = static_cast<int>(std::ceil(
+        (config.boss.needleTrackingLockDistance -
+            config.boss.needleFrontDistance) /
+        (config.boss.needleDashSpeed * kStep)));
+    if (!lockedNeedleStruck ||
+        std::abs(lockedDashTicks - expectedLockedDashTicks) > 1 ||
+        std::abs(lockedNeedle.GetPosition().z -
+            config.boss.needleFrontDistance) > 0.02f) {
+        std::puts("FAIL: Needle Combo did not finish its locked dash before striking");
+        return 1;
+    }
+    lockedNeedle.Reset({0.0f, config.boss.hoverHeight, 34.5f});
+    lockedNeedle.BeginBehavior(BossMode::NeedleCombo);
+    for (int step = 0; step < 40; ++step)
+        lockedNeedle.Update(kStep, {10.0f, player.y, 0.0f});
+    if (lockedNeedle.GetPosition().x < 0.1f) {
+        std::puts("FAIL: Needle Combo reset retained its old locked direction");
+        return 1;
+    }
+    turningNeedle.ApplyKnockback(
+        {turningNeedle.GetPosition().x - 1.0f,
+            turningNeedle.GetPosition().y,
+            turningNeedle.GetPosition().z}, 2.0f);
+    turningNeedle.Update(kStep, {10.0f, player.y, player.z});
+    for (float alpha : {0.0f, 0.5f, 1.0f}) {
+        const BossVisualPose pose = turningNeedle.GetInterpolatedVisualPose(alpha);
+        for (std::size_t index = 1; index < 3; ++index) {
+            const Vector3& local = pose.cones[index].rootTranslation;
+            const float expectedX = index == 1 ? -2.10f : 0.0f;
+            const float expectedY = index == 1 ? 1.20f : -2.10f;
+            if (std::abs(local.x - expectedX) > 0.002f ||
+                std::abs(local.y - expectedY) > 0.002f ||
+                std::abs(local.z - (2.50f +
+                    config.boss.needlePullbackDistance)) > 0.002f) {
+                std::puts("FAIL: unspent needles detached during knockback or rendering interpolation");
+                return 1;
+            }
+        }
+    }
+    turningNeedle.Reset({0.0f, config.boss.hoverHeight, 34.5f});
+    if (turningNeedle.GetMode() != BossMode::Entrance ||
+        std::abs(turningNeedle.GetInterpolatedVisualPose(0.0f)
+            .cones[0].rootTranslation.x) > 0.001f) {
+        std::puts("FAIL: Needle Combo reset retained an old needle pose");
+        return 1;
     }
     bool needleHit = false;
     std::uint64_t needleIds[3]{};
@@ -651,6 +951,7 @@ int main(int argc, char** argv) {
     bool needleImpact = false;
     bool needleImpactStartedAfterStrike = true;
     bool needleImpactMatchedTarget = true;
+    bool needleImpactMatchedFacing = true;
     bool needleTipMatchedPose = true;
     bool needleSweepStayedContinuous = true;
     int needleCueCount = 0;
@@ -682,6 +983,10 @@ int main(int argc, char** argv) {
                     std::hypot(event.position.x - expectedImpact.x,
                         event.position.y - expectedImpact.y,
                         event.position.z - expectedImpact.z) < 0.002f;
+                const Vector3& direction = boss.GetNeedleComboDirection();
+                needleImpactMatchedFacing &=
+                    std::abs(direction.x) < 0.001f &&
+                    std::abs(direction.z + 1.0f) < 0.001f;
             }
         }
         for (const BossAttackEvent& event : events) {
@@ -716,10 +1021,17 @@ int main(int argc, char** argv) {
                         boss.GetPosition().y + local.y,
                         boss.GetPosition().z - local.x * sine +
                             local.z * cosine};
+                    const Vector3& angle = currentPose.cones[index].rotation;
+                    const float offset = config.boss.needleComboTipOffset;
+                    const float localX = -offset * std::cos(angle.x) *
+                        std::sin(angle.y);
+                    const float localY = offset * std::sin(angle.x);
+                    const float localZ = -offset * std::cos(angle.x) *
+                        std::cos(angle.y);
                     const Vector3 expectedTip{
-                        worldRoot.x,
-                        worldRoot.y,
-                        worldRoot.z - config.boss.needleTipOffset};
+                        worldRoot.x + localX * cosine + localZ * sine,
+                        worldRoot.y + localY,
+                        worldRoot.z - localX * sine + localZ * cosine};
                     const float tipDifference =
                         std::hypot(event.position.x - expectedTip.x,
                             event.position.y - expectedTip.y,
@@ -730,7 +1042,11 @@ int main(int argc, char** argv) {
                     if (!enteredImpact && !returnedToBasePose) {
                         needleTipMatchedPose &= tipDifference < 0.002f;
                     }
-                    if (previousStrikeId != 0) {
+                    needleSweepStayedContinuous &= std::hypot(
+                        event.position.x - event.previousPosition.x,
+                        event.position.y - event.previousPosition.y,
+                        event.position.z - event.previousPosition.z) < 1.5f;
+                    if (previousStrikeId == event.attackId) {
                         needleSweepStayedContinuous &=
                             std::hypot(event.previousPosition.x -
                                     previousStrikeTip.x,
@@ -754,6 +1070,7 @@ int main(int argc, char** argv) {
     }
     if (!needleHit || !needleReachedPlayer || !needleImpact ||
         !needleImpactStartedAfterStrike || !needleImpactMatchedTarget ||
+        !needleImpactMatchedFacing ||
         !needleTipMatchedPose || !needleSweepStayedContinuous ||
         needleIdCount != 3 || needleCueCount != 3 ||
         !std::all_of(needlePartMoved.begin(),
@@ -784,6 +1101,13 @@ int main(int argc, char** argv) {
     if (missedNeedle.GetMode() != BossMode::Boxer ||
         missedNeedleStrikes == 0) {
         std::puts("FAIL: missed first Needle strike did not switch to Boxer");
+        return 1;
+    }
+    if (std::abs(missedNeedle.GetVisualPose()
+            .cones[0].rootTranslation.z) > 0.001f ||
+        std::abs(missedNeedle.GetInterpolatedVisualPose(0.0f)
+            .cones[0].rootTranslation.z) > 0.001f) {
+        std::puts("FAIL: canceled Needle Combo left a detached cone in the render pose");
         return 1;
     }
     boss.BeginBehavior(BossMode::FullBarrage);
@@ -825,6 +1149,57 @@ int main(int argc, char** argv) {
         !spreadBeforeFiring || firedAboveDeployment ||
         !chargeFormAfterFiring) {
         std::puts("FAIL: final barrage ascent, dive, firing and pose sequence");
+        return 1;
+    }
+    const auto verifyCrystalExit = [&](bool spike) {
+        BossCombatConfig crystalConfig = config.boss;
+        crystalConfig.idleDecisionInterval = 100.0f;
+        crystalConfig.idleMoveSpeed = 0.0f;
+        crystalConfig.crystalSpikeInitialDelay = spike ? 0.05f : 100.0f;
+        crystalConfig.crystalCubeInitialDelay = spike ? 100.0f : 0.05f;
+        crystalConfig.crystalSpikeInterval = 100.0f;
+        crystalConfig.crystalCubeInterval = 100.0f;
+        BattleBoss crystalBoss(crystalConfig);
+        crystalBoss.Reset({0.0f, crystalConfig.hoverHeight, 20.0f});
+        crystalBoss.BeginBehavior(BossMode::Idle);
+        bool sawRise = false;
+        for (int step = 0; step < 120; ++step) {
+            const auto events = crystalBoss.Update(kStep, distantPlayer);
+            const BossCrystalSlot& slot = spike
+                ? crystalBoss.GetSpikeSlots()[0]
+                : crystalBoss.GetCubeSlots()[0];
+            const BossVisualPose pose = crystalBoss.GetVisualPose();
+            const float angle = pose.crystalAngle +
+                (spike ? 0.0f : std::numbers::pi_v<float> * 0.25f);
+            const float baseY = crystalBoss.GetPosition().y +
+                std::sin(angle) * crystalConfig.crystalHaloRadius *
+                    (spike ? 1.0f : 0.76f);
+            const BossAttackType type = spike
+                ? BossAttackType::CrystalSpike : BossAttackType::CrystalCube;
+            if (slot.launchTime > 0.0f) {
+                const float expectedY = std::min(
+                    crystalConfig.crystalExitWorldY,
+                    baseY + crystalConfig.crystalLaunchSpeed *
+                        slot.launchTime);
+                if (HasAttack(events, type) ||
+                    std::abs(slot.position.y - expectedY) > 0.001f ||
+                    std::abs((spike ? pose.spikes[0] : pose.cubes[0])
+                        .translation.y -
+                        (expectedY - crystalBoss.GetPosition().y)) >
+                        0.001f) return false;
+                sawRise |= slot.launchTime > 0.4f;
+            }
+            if (HasAttack(events, type)) {
+                return sawRise && step > 35 && step < 75 &&
+                    slot.launchTime == 0.0f &&
+                    std::abs(slot.position.y -
+                        crystalConfig.crystalExitWorldY) < 0.001f;
+            }
+        }
+        return false;
+    };
+    if (!verifyCrystalExit(true) || !verifyCrystalExit(false)) {
+        std::puts("FAIL: Spike/Cube did not rise at speed 35 and fire at world Y=35");
         return 1;
     }
     BattleBoss closeBarrage(config.boss);
@@ -890,12 +1265,17 @@ int main(int argc, char** argv) {
         }
         for (const BossAttackEvent& event : events) {
             if (event.type != BossAttackType::CrystalSpike) continue;
+            const float toWallX = -event.position.x;
+            const float toWallZ = -16.0f - event.position.z;
+            const float toWallLength = std::hypot(toWallX, toWallZ);
             remoteSpikeShot = near(event.position.x,
                     -24.0f + slotConfig.coreRadius) &&
                 near(event.position.y, slotConfig.hoverHeight) &&
                 near(event.position.z,
                     42.0f + slotConfig.crystalRemoteSpawnMargin) &&
-                event.direction.x > 0.0f && event.direction.z < 0.0f &&
+                near(event.direction.x, toWallX / toWallLength) &&
+                event.direction.y == 0.0f &&
+                near(event.direction.z, toWallZ / toWallLength) &&
                 near(event.oscillationPhase, 0.0f);
         }
         crystalStartCues += slotBoss.DidBeginCrystalLaunchThisStep() ? 1 : 0;
@@ -942,8 +1322,14 @@ int main(int argc, char** argv) {
             const float lane = cubeShots == 0 ? 0.3f : 1.0f;
             const float minimumX = -24.0f + cubeConfig.coreRadius;
             const float maximumX = 24.0f - cubeConfig.coreRadius;
+            const float toWallX = -event.position.x;
+            const float toWallZ = -16.0f - event.position.z;
+            const float toWallLength = std::hypot(toWallX, toWallZ);
             if (!near(event.position.x,
                     minimumX + (maximumX - minimumX) * lane) ||
+                !near(event.direction.x, toWallX / toWallLength) ||
+                event.direction.y != 0.0f ||
+                !near(event.direction.z, toWallZ / toWallLength) ||
                 !near(event.oscillationPhase,
                     cubeShots * std::numbers::pi_v<float> * 0.5f)) {
                 std::puts("FAIL: remote Cube lane or oscillation sequence");
@@ -1013,8 +1399,8 @@ int main(int argc, char** argv) {
     for (const BossMode mode : {BossMode::Boxer, BossMode::SpreadCounter}) {
         staggerBoss.Reset({0.0f, knockbackConfig.hoverHeight, 20.0f});
         staggerBoss.BeginBehavior(mode);
-        staggerBoss.BeginUltimateWallCarry({0.0f, 0.0f, 1.0f}, 30.0f);
-        if (staggerBoss.GetMode() != BossMode::Idle ||
+        staggerBoss.BeginUltimateKnockdown({0.0f, 0.0f, 1.0f});
+        if (staggerBoss.GetMode() != BossMode::UltimateKnockdown ||
             staggerBoss.GetNeedlePose() != BossNeedlePose::Spread) {
             std::puts("FAIL: Ultimate did not interrupt Boss attack mode");
             return 1;
@@ -1031,12 +1417,14 @@ int main(int argc, char** argv) {
     staggerBoss.Reset({0.0f, knockbackConfig.hoverHeight, 20.0f});
     staggerBoss.BeginBehavior(BossMode::Idle);
     const float facingBefore = staggerBoss.GetVisualPose().rootRotation.y;
-    staggerBoss.BeginUltimateWallCarry({0.0f, 0.0f, 1.0f}, 30.0f);
+    staggerBoss.BeginUltimateKnockdown({0.0f, 0.0f, 1.0f});
     staggerBoss.Update(kStep, {10.0f, knockbackConfig.hoverHeight, 20.0f});
-    if (std::abs(std::remainder(
-            staggerBoss.GetVisualPose().rootRotation.y - facingBefore,
+    if (staggerBoss.GetMode() != BossMode::UltimateKnockdown ||
+        std::abs(std::remainder(
+            staggerBoss.GetVisualPose().rootRotation.y - facingBefore -
+                knockbackConfig.defeatRotationYSpeed * kStep,
             2.0f * std::numbers::pi_v<float>)) > 0.001f) {
-        std::puts("FAIL: staggered Boss turned during behavior pause");
+        std::puts("FAIL: knocked-down Boss used normal player-facing turn");
         return 1;
     }
     BattleBoss boundaryBoss(knockbackConfig);
@@ -1057,42 +1445,84 @@ int main(int argc, char** argv) {
     boundaryBoss.ApplyKnockback({0.0f, knockbackConfig.hoverHeight, 3.0f},
         knockbackConfig.punchKnockbackDistance);
     boundaryBoss.Update(kStep, distantPlayer);
-    if (boundaryBoss.GetPosition().z < -16.0f + 7.0f +
+    if (boundaryBoss.GetPosition().z >= -7.0f ||
+        boundaryBoss.GetPosition().z < -16.0f +
             knockbackConfig.coreRadius - 0.001f) {
-        std::puts("FAIL: Boss knockback crossed Base boundary");
+        std::puts("FAIL: Boss could not enter the former Base area or crossed the wall");
         return 1;
     }
-    BattleBoss wallCarryBoss(knockbackConfig);
-    wallCarryBoss.Reset({0.0f, knockbackConfig.hoverHeight, 20.0f});
-    wallCarryBoss.BeginBehavior(BossMode::Idle);
-    if (!wallCarryBoss.ReceiveHit(1)) return 1;
-    wallCarryBoss.BeginUltimateWallCarry({1.0f, 0.0f, 0.25f}, 30.0f);
-    const float carryStartHeight = wallCarryBoss.GetPosition().y;
-    int carrySteps = 0;
-    while (wallCarryBoss.IsUltimateWallCarryActive() && carrySteps < 120) {
-        wallCarryBoss.Update(kStep, distantPlayer);
-        ++carrySteps;
-        if (wallCarryBoss.GetMode() != BossMode::Idle ||
-            std::abs(wallCarryBoss.GetModeTime()) > 0.001f ||
-            std::abs(wallCarryBoss.GetPosition().y - carryStartHeight) >
-                0.001f ||
-            wallCarryBoss.GetPosition().x >
-                FirstPersonTuning::kBattlefieldMaximumX -
-                    knockbackConfig.coreRadius + 0.001f) {
-            std::puts("FAIL: Boss moved or attacked incorrectly during wall carry");
+    BattleBoss knockdownBoss(knockbackConfig);
+    knockdownBoss.Reset({0.0f, knockbackConfig.hoverHeight, 20.0f});
+    knockdownBoss.BeginBehavior(BossMode::Idle);
+    const float uprightYaw = knockdownBoss.GetVisualPose().rootRotation.y;
+    if (!knockdownBoss.ReceiveHit(1)) return 1;
+    knockdownBoss.BeginUltimateKnockdown({1.0f, 0.0f, 0.25f});
+    const int hitPointsBeforeGroundHit = knockdownBoss.GetHitPoints();
+    if (!knockdownBoss.ReceiveHit(1) ||
+        knockdownBoss.GetHitPoints() != hitPointsBeforeGroundHit - 1 ||
+        knockdownBoss.GetMode() != BossMode::UltimateKnockdown) {
+        std::puts("FAIL: a nonlethal hit interrupted the knockdown or dealt no damage");
+        return 1;
+    }
+    bool touchedGroundAfterHit = false;
+    bool pausedOnGround = false;
+    bool startedGettingUp = false;
+    bool sawInterpolatedGetUp = false;
+    bool getUpUsesShortestRotation = true;
+    bool sawSmallExplosion = false;
+    int groundedPauseSteps = 0;
+    for (int step = 0; step < 500 && knockdownBoss.IsUltimateKnockedDown(); ++step) {
+        const auto attacks = knockdownBoss.Update(kStep, distantPlayer);
+        if (!attacks.empty()) {
+            std::puts("FAIL: Boss attacked while knocked down");
             return 1;
         }
+        touchedGroundAfterHit |= knockdownBoss.GetPosition().y <=
+            knockbackConfig.coreRadius + 0.001f;
+        pausedOnGround |= touchedGroundAfterHit &&
+            knockdownBoss.GetMode() == BossMode::UltimateKnockdown;
+        if (touchedGroundAfterHit && knockdownBoss.GetMode() ==
+                BossMode::UltimateKnockdown &&
+            knockdownBoss.GetPosition().y <=
+                knockbackConfig.coreRadius + 0.001f)
+            ++groundedPauseSteps;
+        startedGettingUp |= knockdownBoss.GetMode() ==
+            BossMode::UltimateRecovering;
+        sawInterpolatedGetUp |= knockdownBoss.GetMode() ==
+                BossMode::UltimateRecovering &&
+            knockdownBoss.GetPosition().y >
+                knockbackConfig.coreRadius + 0.1f &&
+            knockdownBoss.GetPosition().y <
+                knockbackConfig.hoverHeight - 0.1f;
+        if (knockdownBoss.GetMode() == BossMode::UltimateRecovering)
+            getUpUsesShortestRotation &= std::abs(
+                knockdownBoss.GetVisualPose().rootRotation.y - uprightYaw) <=
+                std::numbers::pi_v<float> + 0.01f;
+        sawSmallExplosion |= knockdownBoss.DidEmitDefeatSmallExplosionThisStep();
     }
-    if (carrySteps < 2 || wallCarryBoss.IsUltimateWallCarryActive() ||
-        std::abs(wallCarryBoss.GetPosition().x -
-            (FirstPersonTuning::kBattlefieldMaximumX -
-                knockbackConfig.coreRadius)) > 0.001f) {
-        std::puts("FAIL: diagonal Ultimate carry did not stop at wall");
+    if (!touchedGroundAfterHit || !pausedOnGround || !startedGettingUp ||
+        !sawInterpolatedGetUp || !getUpUsesShortestRotation ||
+        groundedPauseSteps < 20 ||
+        sawSmallExplosion || knockdownBoss.GetMode() != BossMode::Idle ||
+        std::abs(knockdownBoss.GetPosition().y -
+            knockbackConfig.hoverHeight) > 0.001f ||
+        knockdownBoss.GetPosition().x >=
+            FirstPersonTuning::kBattlefieldMaximumX -
+                knockbackConfig.coreRadius - 0.1f) {
+        std::puts("FAIL: nonlethal Ultimate fall, pause or get-up");
         return 1;
     }
-    wallCarryBoss.Reset({0.0f, knockbackConfig.hoverHeight, 20.0f});
-    if (wallCarryBoss.IsUltimateWallCarryActive()) {
-        std::puts("FAIL: reset retained Ultimate wall carry");
+    knockdownBoss.Reset({0.0f, knockbackConfig.hoverHeight, 20.0f});
+    if (knockdownBoss.IsUltimateKnockedDown()) return 1;
+    knockdownBoss.BeginBehavior(BossMode::Idle);
+    if (!knockdownBoss.ReceiveHit(knockbackConfig.coreHitPoints / 2 + 1))
+        return 1;
+    knockdownBoss.BeginUltimateKnockdown({0.0f, 0.0f, 1.0f});
+    for (int step = 0; step < 500 && knockdownBoss.IsUltimateKnockedDown(); ++step)
+        knockdownBoss.Update(kStep, distantPlayer);
+    knockdownBoss.Update(kStep, distantPlayer);
+    if (knockdownBoss.GetMode() != BossMode::NeedleCombo) {
+        std::puts("FAIL: Ultimate knockdown lost the pending Needle Combo");
         return 1;
     }
     if (!boss.ReceiveHit(3) || boss.GetHitPoints() != 17 ||
@@ -1136,46 +1566,10 @@ int main(int argc, char** argv) {
         std::puts("FAIL: Boss root pitch snapped at the start of defeat");
         return 1;
     }
-    boss.BeginUltimateWallCarry({1.0f, 0.0f, 0.0f}, 30.0f);
-    const float heightBeforeWall = boss.GetPosition().y;
-    float coneDuringCarry = coneBeforeDefeat;
-    for (int step = 0; step < 120 &&
-            boss.IsUltimateWallCarryActive(); ++step) {
-        const std::vector<BossAttackEvent> attacks = boss.Update(kStep, player);
-        if (step == 10)
-            coneDuringCarry = boss.GetVisualPose().cones[0].rootTranslation.x;
-        if (!attacks.empty() || boss.GetMode() != BossMode::Defeating ||
-            boss.DidEmitDefeatSmallExplosionThisStep() ||
-            std::abs(boss.GetPosition().y - heightBeforeWall) > 0.001f) {
-            std::puts("FAIL: lethal Ultimate played defeat before wall impact");
-            return 1;
-        }
-    }
-    if (std::abs(coneDuringCarry) >= std::abs(coneBeforeDefeat) ||
-        std::abs(boss.GetVisualPose().cones[0].rootTranslation.x) > 0.1f) {
-        std::puts("FAIL: Boss cones did not blend to Spread during defeat");
+    boss.BeginUltimateKnockdown({1.0f, 0.0f, 0.0f});
+    if (boss.GetMode() != BossMode::Defeating) {
+        std::puts("FAIL: lethal Ultimate did not begin defeat immediately");
         return 1;
-    }
-    if (boss.IsUltimateWallCarryActive() ||
-        std::abs(boss.GetPosition().x -
-            (FirstPersonTuning::kBattlefieldMaximumX -
-                config.boss.coreRadius)) > 0.001f) {
-        std::printf("FAIL: lethal Ultimate did not reach wall (x=%.3f, limit=%.3f, active=%d)\n",
-            boss.GetPosition().x,
-            FirstPersonTuning::kBattlefieldMaximumX - config.boss.coreRadius,
-            boss.IsUltimateWallCarryActive());
-        return 1;
-    }
-    const int pauseSteps = static_cast<int>(
-        config.boss.ultimateWallImpactPauseDuration / kStep) - 1;
-    for (int step = 0; step < pauseSteps; ++step) {
-        boss.Update(kStep, player);
-        if (boss.GetMode() != BossMode::Defeating ||
-            boss.DidEmitDefeatSmallExplosionThisStep() ||
-            std::abs(boss.GetPosition().y - heightBeforeWall) > 0.001f) {
-            std::puts("FAIL: lethal Ultimate skipped wall impact pause");
-            return 1;
-        }
     }
     bool roseAfterDefeat = false;
     bool touchedGround = false;

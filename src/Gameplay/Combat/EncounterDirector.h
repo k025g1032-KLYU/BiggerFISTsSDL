@@ -9,27 +9,25 @@
 
 class EncounterDirector {
 public:
-    using Spawn = std::function<bool(const EnemySpawnPlan&)>;
+    using Spawn = std::function<bool(const EnemySpawnPlan&, std::size_t)>;
 
     explicit EncounterDirector(EncounterConfig config = {});
     void SetConfig(EncounterConfig config);
     void Start();
     void Reset();
-    void Update(float seconds, std::array<int, 3> activeByType,
+    void Update(float seconds, std::vector<int> activeByGroup,
         std::size_t projectileCount, const Spawn& spawn);
 
     bool IsComplete() const { return complete_; }
     bool IsInterWave() const { return interWave_; }
     int GetWaveIndex() const { return waveIndex_; }
     int GetWaveCount() const { return static_cast<int>(config_.waves.size()); }
-    int GetSpawnedCount(BattleEnemyType type) const {
-        return spawned_[BattleEnemyTypeIndex(type)];
-    }
+    int GetSpawnedCount(BattleEnemyType type) const;
     const BattleWave* GetCurrentWave() const;
 
 private:
-    bool CanSpawn(BattleEnemyType type, const std::array<int, 3>& active) const;
-    bool TrySpawn(const EnemySpawnPlan& plan, std::array<int, 3>& active,
+    bool CanSpawn(std::size_t planIndex, const std::vector<int>& active) const;
+    bool TrySpawn(std::size_t planIndex, std::vector<int>& active,
         const Spawn& spawn);
     bool InitialComplete() const;
     bool AllSpawned() const;
@@ -37,10 +35,10 @@ private:
 
     EncounterConfig config_;
     int waveIndex_ = 0;
-    std::array<int, 3> spawned_{};
-    std::array<int, 3> initialSpawned_{};
-    std::array<int, 3> previousActive_{};
-    std::array<std::vector<float>, 3> respawnTimers_{};
+    std::vector<int> spawned_;
+    std::vector<int> initialSpawned_;
+    std::vector<int> previousActive_;
+    std::vector<std::vector<float>> respawnTimers_;
     std::size_t initialPlanIndex_ = 0;
     std::size_t periodicPlanIndex_ = 0;
     float spawnTimer_ = 0.0f;

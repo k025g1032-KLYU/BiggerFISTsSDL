@@ -2,12 +2,15 @@
 
 #include "Game/FirstPersonGame.h"
 #include "Gameplay/Combat/BattleMode.h"
+#include "Gameplay/Combat/BattleProjectileType.h"
+#include "Gameplay/Combat/BattleProjectileDefinition.h"
 #include "Gameplay/Combat/EncounterDirector.h"
 #include "Gameplay/Combat/BattleBoss.h"
 #include "Gameplay/Combat/BattleFeedbackEvent.h"
 #include "Data/BattleCombatConfig.h"
 
 #include <cstdint>
+#include <cstddef>
 #include <optional>
 #include <random>
 #include <string>
@@ -16,7 +19,6 @@
 #include <vector>
 
 enum class BattlePhase { Ready, Countdown, Playing, Clear, GameOver };
-enum class BattleProjectileType { Missile, FloatingBomb, CrystalSpike, CrystalCube };
 enum class BattleAttackType { Punch, RocketPunch, Ultimate };
 
 struct BattleAttackImpact {
@@ -44,6 +46,8 @@ struct BattleEnemy {
     float combatHeight = 4.55f;
     float rotation = 0.0f;
     int lane = 0;
+    int encounterWaveIndex = -1;
+    std::size_t spawnGroupIndex = 0;
     bool deployed = false;
     enum class DeploymentState { Dropping, Landed, TakingOff, Deployed }
         deploymentState = DeploymentState::Dropping;
@@ -66,7 +70,8 @@ struct BattleEnemy {
 
 struct BattleProjectile {
     std::string id;
-    BattleProjectileType type = BattleProjectileType::Missile;
+    BattleProjectileType type = BattleProjectileType::BaseAttackMissile;
+    BattleProjectileDefinition definition{};
     Vector3 position{};
     Vector3 previousPosition{};
     Vector3 forwardPosition{};
@@ -76,9 +81,11 @@ struct BattleProjectile {
     Vector3 direction{0.0f, 0.0f, -1.0f};
     Vector3 previousDirection{0.0f, 0.0f, -1.0f};
     Vector3 turnStartDirection{0.0f, 0.0f, -1.0f};
+    Vector3 targetPosition{};
     enum class MissileFlightState { Outbound, Turning, BaseRun }
         missileFlightState = MissileFlightState::Outbound;
     float turnTimer = 0.0f;
+    bool outsideBounds = false;
 };
 
 enum class BattleVisualEffect { ShieldHit, Explosion };
@@ -104,7 +111,17 @@ inline std::optional<BattleVisualEvent> MakeShieldHitVisualEvent(
 }
 
 enum class BattleHitboxKind {
-    Enemy, Projectile, BossCore, BossAttack, PlayerAttack
+    Enemy, Projectile, BossCore, BossAttack, PlayerAttack,
+    DefenseGenerator, Base
+};
+
+enum class DefenseState { ShieldActive, ShieldFading, BaseExposed };
+struct DefenseShockwaveState {
+    bool active = false;
+    Vector3 center{};
+    float previousRadius = 0.0f;
+    float radius = 0.0f;
+    float elapsed = 0.0f;
 };
 struct BattleHitbox {
     std::string id;
@@ -121,7 +138,8 @@ public:
         EncounterConfig encounter = {}, BattleCombatConfig config = {});
     void Start(bool skipCountdown = false);
     void Reset();
-    void Update(float seconds, const GameInput& input, float mouseX, float mouseY);
+    void Update(float seconds, const GameInput& input, float mouseX, float mouseY,
+        bool allowPreviewTestCommands = false);
     bool ApplyTargetDamage(std::string_view id, int damage,
         bool emitUltimateImpact = false);
     bool ApplyTargetDamage(std::string_view id, int damage,
@@ -131,11 +149,27 @@ public:
     float GetCountdownRemaining() const { return countdown_; }
     int GetBaseHitPoints() const { return baseHitPoints_; }
     int GetBaseMaximumHitPoints() const { return baseMaximumHitPoints_; }
+    int GetGeneratorHitPoints() const { return generatorHitPoints_; }
+    int GetGeneratorMaximumHitPoints() const {
+        return generatorMaximumHitPoints_;
+    }
+    DefenseState GetDefenseState() const { return defenseState_; }
+    const DefenseShockwaveState& GetDefenseShockwave() const {
+        return defenseShockwave_;
+    }
+    float GetDefenseWarningRemaining() const {
+        return defenseWarningRemaining_;
+    }
+    bool IsDefenseBarrierActive() const {
+        return defenseState_ != DefenseState::BaseExposed;
+    }
+    float GetDefenseBarrierOpacity() const;
     int GetWaveIndex() const { return director_.GetWaveIndex(); }
     int GetWaveCount() const { return director_.GetWaveCount(); }
     const std::vector<BattleEnemy>& GetEnemies() const { return enemies_; }
     const std::vector<BattleProjectile>& GetProjectiles() const { return projectiles_; }
     const EncounterDirector& GetDirector() const { return director_; }
+    void SetEncounterConfig(EncounterConfig config);
     const BattleCombatConfig& GetConfig() const { return config_; }
     const BattleBoss* GetBoss() const { return boss_ ? &*boss_ : nullptr; }
     const FirstPersonGame& GetPlayerGame() const { return player_; }
@@ -159,7 +193,8 @@ private:
         const BattleAttackImpact* impact, bool emitUltimateImpact);
     void BeginPlaying();
     bool SpawnEnemy(const EnemySpawnPlan& plan, float attackDelayOffset = 0.0f,
-        std::optional<float> initialBomberRotation = std::nullopt);
+        std::optional<float> initialBomberRotation = std::nullopt,
+        std::optional<std::size_t> spawnGroupIndex = std::nullopt);
     void SpawnProjectile(BattleProjectileType type, const Vector3& position,
         const Vector3& direction = {0.0f, 0.0f, -1.0f}, float phase = 0.0f,
         bool playLaunchSound = false);
@@ -169,6 +204,11 @@ private:
     void UpdateProjectiles(float seconds);
     void ResolveProjectileImpacts();
     void ResolveChargeImpacts();
+    void UpdateDefenseBarrier(float seconds);
+    void UpdateDefenseShockwave(float seconds);
+    void BreakDefenseGenerator();
+    Vector3 GetDefenseTargetPosition() const;
+    float GetBattlefieldMinimumZ() const;
     void ProcessPlayerHits();
     void ProcessUltimateHits();
     PlayerHitResult ReceivePlayerHit(PlayerHitType type,
@@ -176,9 +216,10 @@ private:
         bool bossNeedleHit = false);
     void EmitExplosion(const Vector3& position, float scale = 1.0f);
     void ProcessPlayerHitVisuals();
-    std::array<int, 3> CountActiveEnemies() const;
+    std::vector<int> CountActiveEnemyGroups() const;
     std::string NextTargetId();
     void ApplyPracticeCommand(PracticeCommand command);
+    void TriggerBossNeedleComboTest();
     void UpdatePracticePattern(float seconds);
     void AdvancePracticePattern(PracticeCommand pattern, float seconds,
         float& timer, int& index);
@@ -194,8 +235,15 @@ private:
     std::uint64_t nextId_ = 1;
     std::mt19937 random_{0xB16F157u};
     float countdown_ = 0.0f;
-    int baseHitPoints_ = 10;
-    int baseMaximumHitPoints_ = 10;
+    int generatorHitPoints_ = 14;
+    int generatorMaximumHitPoints_ = 14;
+    int baseHitPoints_ = 1;
+    int baseMaximumHitPoints_ = 1;
+    DefenseState defenseState_ = DefenseState::ShieldActive;
+    float defenseFadeRemaining_ = 0.0f;
+    float defenseWarningRemaining_ = 0.0f;
+    DefenseShockwaveState defenseShockwave_{};
+    std::unordered_set<std::string> shockwaveTargets_;
     std::unordered_set<std::string> ultimateHitIds_;
     std::unordered_set<std::uint64_t> bossAttackHits_;
     std::vector<BattleFeedbackEvent> feedbackEvents_;

@@ -49,6 +49,25 @@ int main() {
         {invalid, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.5f, target).didHit,
         "Nonfinite positions cannot create a hit");
 
+    const Collision::SweepHit wave =
+        Collision::SweepSphereAgainstExpandingSphere(
+            {10.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}, 1.0f,
+            {}, 0.0f, 20.0f);
+    success &= Expect(wave.didHit && Near(wave.time, 0.45f) &&
+        !Collision::SweepSphereAgainstExpandingSphere(
+            {30.0f, 0.0f, 0.0f}, {30.0f, 0.0f, 0.0f}, 1.0f,
+            {}, 0.0f, 20.0f).didHit,
+        "An expanding sphere reaches near projectiles before distant ones");
+    const Collision::SweepHit wall =
+        Collision::SweepSphereAgainstVerticalRectangle(
+            {0.0f, 5.0f, 10.0f}, {0.0f, 5.0f, -30.0f}, 0.5f,
+            -16.0f, -24.0f, 24.0f, 0.0f, 12.0f);
+    success &= Expect(wall.didHit && Near(wall.time, 25.5f / 40.0f) &&
+        !Collision::SweepSphereAgainstVerticalRectangle(
+            {30.0f, 5.0f, 10.0f}, {30.0f, 5.0f, -30.0f}, 0.5f,
+            -16.0f, -24.0f, 24.0f, 0.0f, 12.0f).didHit,
+        "A high-speed bomb hits the finite shield wall, but misses outside it");
+
     if (success) {
         std::puts("PASS: sphere overlap and continuous sphere sweep");
     }

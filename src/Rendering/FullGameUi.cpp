@@ -3,9 +3,12 @@
 #include "Game/FirstPersonGame.h"
 #include "Gameplay/Combat/CombatSession.h"
 #include "Gameplay/Tutorial/TutorialSession.h"
+#include "Gameplay/Tutorial/TutorialEncounter.h"
+#include "Gameplay/Tutorial/TutorialIntroPresentation.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
 #include "Rendering/UiRenderer.h"
 #include "Rendering/UiLayout.h"
+#include "Rendering/CombatRadar.h"
 #include "Collision/Collision.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
 #include "World/ModelScene.h"
@@ -15,6 +18,7 @@
 #include <cstdio>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -25,6 +29,10 @@ constexpr UiColor kArmIdle{0.42f, 0.52f, 0.60f, 0.95f};
 constexpr UiColor kArmCharging{1.0f, 0.82f, 0.20f, 0.98f};
 constexpr UiColor kArmReady{0.26f, 1.0f, 0.50f, 0.98f};
 constexpr UiColor kArmDeployed{1.0f, 0.34f, 0.12f, 0.98f};
+
+float CenteredTextX(std::string_view text, float scale) {
+    return 640.0f - static_cast<float>(text.size()) * 9.0f * scale * 0.5f;
+}
 
 void Segments(UiDrawList& list, float x, float y, int count, int filled,
     float width, UiColor color, UiColor emptyColor, float gap = 3.0f) {
@@ -70,13 +78,13 @@ void TargetFrames(UiDrawList& list, const FirstPersonGame& player,
             !((state == PunchArmState::Charging || state == PunchArmState::Charged) &&
                 arms[side]->GetAttackType() == PunchArmAttackType::RocketPunch))
             continue;
-        const RocketPreviewTrajectory trajectory = arms[side]->GetRocketPreviewTrajectory(
+        const RocketAimTrajectory trajectory = arms[side]->GetRocketAimTrajectory(
             player.GetPlayer().GetPosition(), player.GetPlayer().GetBodyYaw());
-        if (trajectory.flightDistance <= 0.0f) continue;
+        if (trajectory.damageDistance <= 0.0f) continue;
         const Vector3 end{
-            trajectory.start.x + trajectory.direction.x * trajectory.flightDistance,
-            trajectory.start.y + trajectory.direction.y * trajectory.flightDistance,
-            trajectory.start.z + trajectory.direction.z * trajectory.flightDistance};
+            trajectory.start.x + trajectory.direction.x * trajectory.damageDistance,
+            trajectory.start.y + trajectory.direction.y * trajectory.damageDistance,
+            trajectory.start.z + trajectory.direction.z * trajectory.damageDistance};
         struct LockCandidate {
             const FirstPersonTarget* target;
             float time;
@@ -142,9 +150,10 @@ void TargetFrames(UiDrawList& list, const FirstPersonGame& player,
 }
 void DrawHud(UiDrawList& list, const FirstPersonGame& player,
     const CombatSession* battle, const TutorialSession* tutorial,
+    const TutorialEncounter* tutorialEncounter,
     const CockpitPresentation& cockpit, const ModelScene& scene,
-    bool showBattleStatus, bool combatDataVisible,
-    int outputWidth, int outputHeight) {
+    double elapsedSeconds, bool showBattleStatus, bool combatDataVisible,
+    int outputWidth, int outputHeight, RadarDisplayMode radarMode) {
     bool base = true;
     bool armor = !tutorial || tutorial->IsCockpitConnected();
     bool shields = !tutorial || tutorial->GetStep() >= TutorialStep::Defense;
@@ -170,18 +179,44 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
     }
     if (targets) TargetFrames(list, player, scene, tutorial,
         outputWidth, outputHeight);
+    if (targets && (!battle || (battle->GetPhase() != BattlePhase::Clear &&
+            battle->GetPhase() != BattlePhase::GameOver)))
+        DrawCombatRadar(list, player, battle, tutorial,
+            scene.interpolationAlpha, radarMode);
     if (base && (battle || tutorial)) {
-        const int hp = battle ? battle->GetBaseHitPoints() : 10;
-        const int maximum = battle ? battle->GetBaseMaximumHitPoints() : 10;
-        const float ratio = static_cast<float>(hp) / std::max(1, maximum);
-        std::snprintf(line, sizeof(line), "%03d / 1000",
-            static_cast<int>(std::round(ratio * 1000.0f)));
-        list.Text("BASE HP", 600, 12, 1.2f);
-        list.Text(line, 570, 38, 1.2f);
-        Segments(list, 500, 68, 15,
-            static_cast<int>(std::round(ratio * 15.0f)), 16,
+        const EnemyCombatConfig defaults{};
+        const int shield = battle ? battle->GetGeneratorHitPoints()
+            : tutorialEncounter ? tutorialEncounter->GetGeneratorMaximumHitPoints()
+            : defaults.generatorHitPoints;
+        const int shieldMaximum = battle ? battle->GetGeneratorMaximumHitPoints()
+            : tutorialEncounter ? tutorialEncounter->GetGeneratorMaximumHitPoints()
+            : defaults.generatorHitPoints;
+        const int core = battle ? battle->GetBaseHitPoints()
+            : tutorialEncounter ? tutorialEncounter->GetBaseMaximumHitPoints()
+            : defaults.baseHitPoints;
+        const int coreMaximum = battle ? battle->GetBaseMaximumHitPoints()
+            : tutorialEncounter ? tutorialEncounter->GetBaseMaximumHitPoints()
+            : defaults.baseHitPoints;
+        std::snprintf(line, sizeof(line), "%d / %d", shield + core,
+            shieldMaximum + coreMaximum);
+        list.Text("BASE HP", CenteredTextX("BASE HP", 1.2f), 12, 1.2f);
+        list.Text(line, CenteredTextX(line, 1.2f), 38, 1.2f);
+        const int filledShield = shield > 0 ? std::clamp(
+            static_cast<int>(std::ceil(static_cast<float>(shield) * 14.0f /
+                std::max(1, shieldMaximum))), 0, 14) : 0;
+        Segments(list, 518, 68, 14, filledShield, 16,
             {0.42f, 1.0f, 0.62f, 0.95f},
             {0.12f, 0.32f, 0.19f, 0.75f});
+        list.Rectangle(499, 68, 16, 10, core <= 0
+            ? UiColor{0.12f, 0.32f, 0.19f, 0.75f}
+            : shield > 0 ? UiColor{0.42f, 1.0f, 0.62f, 0.95f}
+            : kRed);
+        if (battle && battle->GetDefenseState() != DefenseState::ShieldActive &&
+            std::fmod(elapsedSeconds, 1.0) < 0.65) {
+            list.Rectangle(580, 59, 120, 21, {0.0f, 0.0f, 0.0f, 0.55f});
+            list.Text("BASE EXPOSED", CenteredTextX("BASE EXPOSED", 1.0f),
+                61, 1.0f, kRed);
+        }
     }
     list.SetPlacement(UiPlacement::LeftEdge);
     if (armor) {
@@ -274,6 +309,15 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             list.Text("ENTER / START TO RETRY", 475, 326, 1.25f);
         }
     }
+    if (battle && battle->GetDefenseWarningRemaining() > 0.0f &&
+        (battle->IsPractice() || battle->GetPhase() == BattlePhase::Playing)) {
+        list.Rectangle(493, 176, 294, 94,
+            {0.02f, 0.03f, 0.05f, 0.45f});
+        list.Text("SHIELD FAILURE",
+            CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f, kRed);
+        list.Text("BASE EXPOSED",
+            CenteredTextX("BASE EXPOSED", 1.8f), 226, 1.8f, kRed);
+    }
 }
 
 void DrawCockpitOverlay(UiDrawList& list,
@@ -288,14 +332,18 @@ void DrawCockpitPresentation(UiDrawList& list,
     const CockpitPresentation& cockpit) {
     DrawCockpitOverlay(list, cockpit);
     if (cockpit.IsStartupActive()) {
-        list.Text(cockpit.GetTitle(), 460, 152, 1.2f);
-        for (int index = 0; index < cockpit.GetVisibleLineCount(); ++index)
-            list.Text(cockpit.GetLine(index), 430, 220 + index * 32.0f);
-        if (cockpit.IsAllGreenVisible()) {
-            list.Text("SYSTEM ALL GREEN", 470, 465, 1.8f);
-            if (cockpit.GetMode() == CockpitMode::FullStartup) {
-                list.Text("SUPER ROBOT BEAST G", 450, 530, 1.4f);
-                list.Text("START UP", 550, 570, 1.5f);
+        if (cockpit.IsStartupFinalCueVisible()) {
+            list.Text("SUPER ROBOT BEAST G",
+                CenteredTextX("SUPER ROBOT BEAST G", 1.4f),
+                310.0f, 1.4f);
+            list.Text("START UP", CenteredTextX("START UP", 2.5f),
+                365.0f, 2.5f);
+        } else {
+            list.Text(cockpit.GetTitle(), 460, 152, 1.2f);
+            for (int index = 0; index < cockpit.GetVisibleLineCount(); ++index)
+                list.Text(cockpit.GetLine(index), 430, 220 + index * 32.0f);
+            if (cockpit.IsAllGreenVisible()) {
+                list.Text("SYSTEM ALL GREEN", 470, 465, 1.8f);
             }
         }
     } else if (cockpit.GetMode() == CockpitMode::EmergencyReboot) {
@@ -384,7 +432,7 @@ void DrawCombatData(UiDrawList& list, const CombatSession* battle,
     list.Text("Enter / Gamepad START Start-Retry | WASD Move | Space Dodge | Mouse Look | V Observe | F1 Third Person | F3/View Data | R Reset", 16, 38);
     list.Text("Mouse: L/R Rocket | Shift+L/R Punch | Q/E Backup Punch | Gamepad: LS Move | A Dodge | RS Look | R3 Observe | LT/RT Punch | LB/RB Rocket", 16, 60);
     if (phase == FlowPhase::Tutorial && battle && battle->IsPractice()) {
-        list.Text("Ready Debug: 0 Boss | 8 Cycle Needles | 9 Cone Charge | B Boxer | C Needle Combo | N Full Barrage | M Spread Burst | 1 Missile | 2 Bomber | 3 Charge | 4/5/6 Tests | 7 Mixed", 16, 82);
+        list.Text("Ready Debug: 0 Boss | 8 Cycle Needles | 9 Cone Charge | SHIFT+B Boxer | C Needle Combo | N Full Barrage | M Spread Burst | 1 Missile | 2 Bomber | 3 Charge | 4/5/6 Tests | 7 Mixed", 16, 82);
         list.Text("Ready Debug: Shift+1 Single | Shift+2 Line | Shift+3 Bombs | Shift+4 Mixed", 16, 104);
         list.Text("Presentation Debug: F5 Full | F6 Quick | F7 Boss | F8 Shutdown-Reboot", 760, 148);
     }
@@ -442,8 +490,14 @@ void DrawCombatData(UiDrawList& list, const CombatSession* battle,
         static_cast<double>(vitality.GetShieldRechargeRatio() * 100.0f));
     list.Text(line, 16, 198);
     if (battle) {
-        std::snprintf(line, sizeof(line), "Research Institute HP: %d / %d",
-            battle->GetBaseHitPoints(), battle->GetBaseMaximumHitPoints());
+        std::snprintf(line, sizeof(line),
+            "Generator HP: %d / %d | Base HP: %d / %d | Barrier: %s",
+            battle->GetGeneratorHitPoints(),
+            battle->GetGeneratorMaximumHitPoints(),
+            battle->GetBaseHitPoints(), battle->GetBaseMaximumHitPoints(),
+            battle->GetDefenseState() == DefenseState::ShieldActive ? "ACTIVE" :
+            battle->GetDefenseState() == DefenseState::ShieldFading ? "FADING" :
+            "DOWN");
         list.Text(line, 16, 220);
 
     const auto countEnemy = [&](BattleEnemyType type) {
@@ -478,9 +532,9 @@ void DrawCombatData(UiDrawList& list, const CombatSession* battle,
             });
     };
     std::snprintf(line, sizeof(line),
-        "Active Projectiles: Missile %zu | FloatingBomb %zu | Crystal Spike %zu | Crystal Cube %zu",
-        static_cast<std::size_t>(countProjectile(BattleProjectileType::Missile)),
-        static_cast<std::size_t>(countProjectile(BattleProjectileType::FloatingBomb)),
+        "Active Projectiles: BAM %zu | WB %zu | Crystal Spike %zu | Crystal Cube %zu",
+        static_cast<std::size_t>(countProjectile(BattleProjectileType::BaseAttackMissile)),
+        static_cast<std::size_t>(countProjectile(BattleProjectileType::WeavingBomb)),
         static_cast<std::size_t>(countProjectile(BattleProjectileType::CrystalSpike)),
         static_cast<std::size_t>(countProjectile(BattleProjectileType::CrystalCube)));
     list.Text(line, 16, 286);
@@ -536,15 +590,12 @@ void DrawCombatData(UiDrawList& list, const CombatSession* battle,
         ImpactStateName(movement.GetImpactState()),
         static_cast<double>(movement.GetImpactStateTimer()));
     list.Text(line, 16, 484);
-    bool helmet = false;
     bool cockpit = false;
     for (const ModelInstance& model : scene.models) {
-        helmet |= model.id == "fullgame_helmet";
         cockpit |= model.id == "fullgame_cockpit";
     }
-    std::snprintf(line, sizeof(line), "First Person Model: %s | F2 Cycle",
-        helmet && cockpit ? "Helmet + Cockpit" : helmet ? "Helmet" :
-        cockpit ? "Cockpit" : "Hidden");
+    std::snprintf(line, sizeof(line), "Cockpit: %s | F2 Toggle",
+        cockpit ? "Visible" : "Hidden");
     list.Text(line, 16, 506);
     std::snprintf(line, sizeof(line),
         "Ultimate: %-8s Charge %3.0f%% | System %s",
@@ -559,8 +610,15 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
     const CombatSession* battle, const FirstPersonGame& player,
     double elapsedSeconds, const CockpitPresentation& cockpit,
     bool combatDataVisible, const ModelScene& scene, UiDrawList& list,
-    float damageVignetteAlpha, int outputWidth, int outputHeight) {
+    float damageVignetteAlpha, int outputWidth, int outputHeight,
+    const TutorialEncounter* tutorialEncounter, RadarDisplayMode radarMode,
+    const TutorialIntroPresentation* tutorialIntro) {
     list.Clear();
+    if ((flow.phase == FlowPhase::Tutorial || flow.phase == FlowPhase::Day1 ||
+            flow.phase == FlowPhase::Day2 || flow.phase == FlowPhase::Boss) &&
+        (flow.presentation == FlowPresentation::Normal ||
+            flow.presentation == FlowPresentation::Opening))
+        list.SetTextShadowEnabled(true);
     if (flow.phase == FlowPhase::Title && flow.presentation != FlowPresentation::Story) {
         list.SetPlacement(UiPlacement::Cover);
         list.Image("title.png", 0, 0, 1280, 720);
@@ -602,6 +660,10 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
             DrawCockpitOverlay(list, cockpit);
         }
         if (flow.presentation == FlowPresentation::Normal) {
+            if (cockpit.GetMode() == CockpitMode::EmergencyReboot) {
+                DrawCockpitPresentation(list, cockpit);
+                return;
+            }
             if (damageVignetteAlpha > 0.0f) {
                 list.SetPlacement(UiPlacement::FullViewport);
                 list.Rectangle(0, 0, 1280, 720,
@@ -612,17 +674,26 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
             list.SetPlacement(UiPlacement::RightEdge);
             list.Text("F4: SKIP PHASE", 1040, 18, 1.0f);
             list.SetPlacement(UiPlacement::Safe);
+            const bool briefing = tutorialIntro && tutorialIntro->IsActive() &&
+                flow.phase == FlowPhase::Tutorial;
             if (cockpit.IsActive()) {
                 DrawCockpitPresentation(list, cockpit);
-                if (tutorial || cockpit.IsStartupActive())
-                    DrawHud(list, player, battle, tutorial, cockpit, scene, false,
-                        combatDataVisible, outputWidth, outputHeight);
-            } else {
-                DrawHud(list, player, battle, tutorial, cockpit, scene, true,
-                    combatDataVisible, outputWidth, outputHeight);
+                if (!briefing && (tutorial || cockpit.IsStartupActive()))
+                    DrawHud(list, player, battle, tutorial, tutorialEncounter,
+                        cockpit, scene, elapsedSeconds, false,
+                        combatDataVisible, outputWidth, outputHeight, radarMode);
+            } else if (!briefing) {
+                DrawHud(list, player, battle, tutorial, tutorialEncounter,
+                    cockpit, scene, elapsedSeconds, true,
+                    combatDataVisible, outputWidth, outputHeight, radarMode);
             }
+            if (!briefing && !cockpit.IsStartupActive() &&
+                (!battle || battle->IsPractice() ||
+                    battle->GetPhase() == BattlePhase::Playing))
+                DrawCombatReticle(list);
         }
-        if (flow.presentation == FlowPresentation::Normal && !cockpit.IsActive() &&
+        if (flow.presentation == FlowPresentation::Normal &&
+            !(tutorialIntro && tutorialIntro->IsActive()) && !cockpit.IsActive() &&
             flow.phase == FlowPhase::Tutorial && tutorial &&
             (!tutorial->IsComplete() || tutorial->ShowFreePracticeCaption())) {
             list.Rectangle(348, 100, 560, 122, kPanel);
@@ -671,13 +742,39 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
                 }
             }
         }
-        if (flow.presentation == FlowPresentation::Normal && !cockpit.IsActive() &&
+        if (flow.presentation == FlowPresentation::Normal &&
+            !(tutorialIntro && tutorialIntro->IsActive()) && !cockpit.IsActive() &&
             flow.phase == FlowPhase::Tutorial && tutorial) {
             list.SetPlacement(UiPlacement::RightEdge);
             if (tutorial->ShowFreePracticeCaption())
                 list.Text("ENTER / START: CONTINUE", 1020, 690, 1.0f);
             else if (!tutorial->IsComplete())
                 list.Text("K / START: SKIP TUTORIAL", 1020, 690, 1.0f);
+            list.SetPlacement(UiPlacement::Safe);
+        }
+        if (flow.presentation == FlowPresentation::Normal &&
+            flow.phase == FlowPhase::Tutorial && tutorialIntro &&
+            tutorialIntro->IsCommunicationVisible()) {
+            const float alpha = tutorialIntro->GetCommunicationOpacity();
+            list.SetPlacement(UiPlacement::RightEdge);
+            list.Rectangle(930, 54, 330, 120,
+                {0.02f, 0.055f, 0.09f, 0.76f * alpha});
+            list.Rectangle(930, 54, 330, 2,
+                {0.32f, 0.86f, 0.94f, 0.85f * alpha});
+            list.Text("MISSION CONTROL", 944, 67, 1.0f,
+                {0.68f, 0.96f, 1.0f, alpha});
+            list.Text("TEST LINK", 1150, 67, 0.8f,
+                {0.42f, 0.82f, 0.90f, alpha});
+            for (int index = 0; index < 5; ++index) {
+                const int phase = static_cast<int>(elapsedSeconds * 12.0) + index;
+                list.Rectangle(1207 + index * 9.0f, 92 - (phase % 3) * 4.0f,
+                    5, 7 + (phase % 3) * 4.0f,
+                    {0.38f, 0.94f, 0.88f, 0.75f * alpha});
+            }
+            list.Text(tutorialIntro->GetSubtitleLine1(), 944, 112, 1.0f,
+                {1.0f, 1.0f, 1.0f, alpha});
+            list.Text(tutorialIntro->GetSubtitleLine2(), 944, 139, 1.0f,
+                {1.0f, 1.0f, 1.0f, alpha});
             list.SetPlacement(UiPlacement::Safe);
         }
         if (flow.presentation == FlowPresentation::Normal && !cockpit.IsActive() &&

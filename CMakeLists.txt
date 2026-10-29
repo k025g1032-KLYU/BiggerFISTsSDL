@@ -122,8 +122,13 @@ add_executable(BiggerFISTsSDL
     src/Gameplay/Combat/EncounterDirector.h
     src/Gameplay/Combat/CombatSession.cpp
     src/Gameplay/Combat/CombatSession.h
+    src/Gameplay/Combat/BattleProjectileType.h
+    src/Gameplay/Combat/BattleProjectileDefinition.h
+    src/Gameplay/Combat/BattleProjectileMotion.h
     src/Gameplay/Tutorial/TutorialSession.cpp
     src/Gameplay/Tutorial/TutorialSession.h
+    src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
+    src/Gameplay/Tutorial/TutorialIntroPresentation.h
     src/Gameplay/Tutorial/TutorialEncounter.cpp
     src/Gameplay/Tutorial/TutorialEncounter.h
     src/Gameplay/Cockpit/CockpitPresentation.cpp
@@ -137,6 +142,8 @@ add_executable(BiggerFISTsSDL
     src/Rendering/BattleHitboxOverlay.h
     src/Rendering/FullGameUi.cpp
     src/Rendering/FullGameUi.h
+    src/Rendering/CombatRadar.cpp
+    src/Rendering/CombatRadar.h
     src/Game/GameFlow.cpp
     src/Game/GameFlow.h
     src/Data/StoryConfig.cpp
@@ -446,6 +453,19 @@ add_executable(EncounterConfigTests EXCLUDE_FROM_ALL
     tests/EncounterConfigTests.cpp
     src/Gameplay/Combat/EncounterConfig.cpp
 )
+if(WIN32)
+    add_executable(EncounterEditor WIN32
+        src/Tools/EncounterEditor.cpp
+        src/Gameplay/Combat/EncounterConfig.cpp
+        src/Gameplay/Combat/EncounterConfig.h
+    )
+    target_include_directories(EncounterEditor PRIVATE src)
+    target_compile_definitions(EncounterEditor PRIVATE UNICODE _UNICODE)
+    target_link_libraries(EncounterEditor PRIVATE user32 gdi32 shell32 ole32)
+    if(MSVC)
+        target_compile_options(EncounterEditor PRIVATE /W4 /utf-8 /EHsc)
+    endif()
+endif()
 target_include_directories(EncounterConfigTests PRIVATE src)
 add_test(NAME EncounterConfigTests COMMAND EncounterConfigTests
     "${CMAKE_CURRENT_SOURCE_DIR}/config")
@@ -493,6 +513,7 @@ add_test(NAME CombatSessionTests COMMAND CombatSessionTests
 
 add_executable(BattleReplayTests EXCLUDE_FROM_ALL
     tests/BattleReplayTests.cpp
+    src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
     src/Data/BattleCombatConfig.cpp
     src/Gameplay/Combat/BattleBoss.cpp
     src/Gameplay/Combat/CombatSession.cpp
@@ -534,6 +555,14 @@ add_executable(TutorialSessionTests EXCLUDE_FROM_ALL
 )
 target_include_directories(TutorialSessionTests PRIVATE src)
 add_test(NAME TutorialSessionTests COMMAND TutorialSessionTests)
+
+add_executable(TutorialIntroPresentationTests EXCLUDE_FROM_ALL
+    tests/TutorialIntroPresentationTests.cpp
+    src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
+    src/Platform/FixedStepClock.cpp
+)
+target_include_directories(TutorialIntroPresentationTests PRIVATE src)
+add_test(NAME TutorialIntroPresentationTests COMMAND TutorialIntroPresentationTests)
 
 add_executable(TutorialEncounterTests EXCLUDE_FROM_ALL
     tests/TutorialEncounterTests.cpp
@@ -590,7 +619,9 @@ add_test(NAME PresentationReplayTests COMMAND PresentationReplayTests)
 
 add_executable(FullGameUiTests EXCLUDE_FROM_ALL
     tests/FullGameUiTests.cpp
+    src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
     src/Rendering/FullGameUi.cpp
+    src/Rendering/CombatRadar.cpp
     src/Rendering/UiDrawList.cpp
     src/Rendering/UiLayout.h
     src/Gameplay/Cockpit/CockpitPresentation.cpp
@@ -637,6 +668,7 @@ if(MSVC)
     target_compile_options(BattleReplayTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(GameFlowTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(TutorialSessionTests PRIVATE /W4 /utf-8 /EHsc)
+    target_compile_options(TutorialIntroPresentationTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(TutorialEncounterTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(CockpitPresentationTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(FullGameIntegrationTests PRIVATE /W4 /utf-8 /EHsc)

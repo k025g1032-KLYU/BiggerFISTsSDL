@@ -163,8 +163,8 @@ int main(int argc, char** argv) {
     movement.Reset({0.0f, 1.7f, -7.8f});
     movement.SetResearchInstituteCollisionEnabled(true);
     movement.Update(kStep, 0.0f, 0.0f, 0.0f);
-    success &= Expect(movement.GetPosition().z >= -7.55f - 0.0001f,
-        "Player cannot enter the original Research Institute collision circle");
+    success &= Expect(movement.GetPosition().z <= -7.8f + 0.0001f,
+        "Player can enter the former Research Institute collision circle");
 
     PunchArm left(PunchArmSide::Left, config);
     PunchArm right(PunchArmSide::Right, config);

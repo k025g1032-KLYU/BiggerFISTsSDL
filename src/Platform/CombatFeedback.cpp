@@ -448,6 +448,8 @@ void CombatFeedback::PlayBattleEvent(BattleFeedbackEvent event) {
         Rumble(config_.punchRumbleLow, config_.punchRumbleHigh,
             config_.punchRumbleMs, 2);
         break;
+    case BattleFeedbackEvent::GeneratorDamaged:
+    case BattleFeedbackEvent::GeneratorDestroyed:
     case BattleFeedbackEvent::BaseDamaged:
         PlayCue("projectileExplosion");
         Rumble(config_.projectileHitPointRumbleLow,
@@ -506,7 +508,8 @@ bool CombatFeedback::InitializeFullGameAudio(
             return false;
         }
     }
-    for (const char* name : {"personnel.wav", "system/system_check_start.wav",
+    for (const char* name : {"personnel.wav", "radio_beep.wav",
+            "system/system_check_start.wav",
             "system/system_visual_link_pass.wav", "system/system_mobility_pass.wav",
             "system/system_punch_pass.wav", "system/system_rocket_pass.wav",
             "system/system_defense_pass.wav", "system/system_dodge_pass.wav",
@@ -542,9 +545,11 @@ bool CombatFeedback::IsMusicQueued(const std::string& name) const {
         SDL_GetAudioStreamQueued(found->second.voices.front()) > 0;
 }
 
-void CombatFeedback::PlayTutorialVoice(const std::string& name) {
+void CombatFeedback::PlayTutorialVoice(const std::string& name,
+    bool queueInitialSystemCheck) {
     const auto found = tutorialVoices_.find(name);
     if (found == tutorialVoices_.end()) return;
+    StopTutorialRadioBeep();
     if (!currentVoice_.empty()) {
         Clip& previous = tutorialVoices_[currentVoice_];
         for (SDL_AudioStream* stream : previous.voices)
@@ -554,11 +559,38 @@ void CombatFeedback::PlayTutorialVoice(const std::string& name) {
     currentVoice_ = name;
     PlayClip(found->second, name == "personnel.wav"
         ? config_.tutorialPersonnelGain : 0.9f);
-    if (name == "personnel.wav" && !tutorialCheckPlayed_)
+    if (name == "system/system_check_start.wav") {
+        tutorialCheckPending_ = false;
+        tutorialCheckPlayed_ = true;
+    } else if (name == "personnel.wav" && queueInitialSystemCheck &&
+        !tutorialCheckPlayed_) {
         tutorialCheckPending_ = true;
+    }
+}
+
+void CombatFeedback::PlayTutorialRadioBeep() {
+    const auto found = tutorialVoices_.find("radio_beep.wav");
+    if (found != tutorialVoices_.end())
+        PlayClip(found->second, config_.tutorialRadioBeepGain);
+}
+
+void CombatFeedback::StopTutorialRadioBeep() {
+    const auto found = tutorialVoices_.find("radio_beep.wav");
+    if (found == tutorialVoices_.end()) return;
+    for (SDL_AudioStream* stream : found->second.voices)
+        SDL_ClearAudioStream(stream);
+    std::fill(found->second.busyUntil.begin(), found->second.busyUntil.end(), 0);
+}
+
+bool CombatFeedback::IsTutorialRadioBeepPlaying() const {
+    const auto found = tutorialVoices_.find("radio_beep.wav");
+    return found != tutorialVoices_.end() && !found->second.voices.empty() &&
+        (SDL_GetAudioStreamQueued(found->second.voices.front()) > 0 ||
+            SDL_GetTicksNS() < found->second.busyUntil.front());
 }
 
 void CombatFeedback::StopTutorialVoice() {
+    StopTutorialRadioBeep();
     if (const auto found = tutorialVoices_.find(currentVoice_);
         found != tutorialVoices_.end()) {
         for (SDL_AudioStream* stream : found->second.voices)
@@ -574,7 +606,8 @@ bool CombatFeedback::IsTutorialVoicePlaying() const {
     if (currentVoice_.empty()) return false;
     const auto found = tutorialVoices_.find(currentVoice_);
     return found != tutorialVoices_.end() && !found->second.voices.empty() &&
-        SDL_GetAudioStreamQueued(found->second.voices.front()) > 0;
+        (SDL_GetAudioStreamQueued(found->second.voices.front()) > 0 ||
+            SDL_GetTicksNS() < found->second.busyUntil.front());
 }
 
 bool CombatFeedback::IsTutorialSystemVoicePlaying() const {

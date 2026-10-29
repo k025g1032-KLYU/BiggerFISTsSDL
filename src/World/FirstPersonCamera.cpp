@@ -12,6 +12,8 @@ void FirstPersonCamera::Reset(const Vector3& eye) {
     followedAnchor_ = eye;
     yaw_ = 0.0f;
     pitch_ = 0.0f;
+    briefingStartYaw_ = 0.0f;
+    briefingStartPitch_ = 0.0f;
     controlMode_ = CameraControlMode::Driving;
     shakeStrength_ = 0.0f;
     shakeDuration_ = 0.0f;
@@ -35,6 +37,21 @@ void FirstPersonCamera::UpdateLook(float mouseDeltaX, float mouseDeltaY) {
         2.0f * std::numbers::pi_v<float>);
     pitch_ = std::clamp(pitch_ + mouseDeltaY * FirstPersonTuning::kMouseLookSensitivity * lookMultiplier,
         -FirstPersonTuning::kMaximumPitch, FirstPersonTuning::kMaximumPitch);
+}
+
+void FirstPersonCamera::BeginTutorialBaseBriefing() {
+    briefingStartYaw_ = yaw_;
+    briefingStartPitch_ = pitch_;
+    controlMode_ = CameraControlMode::Observation;
+}
+
+void FirstPersonCamera::SetTutorialBaseBriefingProgress(float progress) {
+    const float ratio = std::clamp(progress, 0.0f, 1.0f);
+    const float turn = std::remainder(std::numbers::pi_v<float> -
+        briefingStartYaw_, 2.0f * std::numbers::pi_v<float>);
+    yaw_ = std::remainder(briefingStartYaw_ + turn * ratio,
+        2.0f * std::numbers::pi_v<float>);
+    pitch_ = briefingStartPitch_ * (1.0f - ratio);
 }
 
 void FirstPersonCamera::UpdateControl(float seconds, float bodyYaw) {

@@ -36,7 +36,7 @@ bool CockpitPresentation::IsStartupActive() const {
 }
 
 float CockpitPresentation::GetDuration() const {
-    return mode_ == CockpitMode::FullStartup ? 4.8f : 1.5f;
+    return mode_ == CockpitMode::FullStartup ? 5.1f : 1.65f;
 }
 
 void CockpitPresentation::Update(float seconds) {
@@ -94,6 +94,15 @@ bool CockpitPresentation::IsAllGreenVisible() const {
     const float interval = mode_ == CockpitMode::FullStartup ? 0.45f : 0.2f;
     const int count = mode_ == CockpitMode::FullStartup ? 6 : 3;
     return elapsed_ >= interval * count + 0.35f;
+}
+
+bool CockpitPresentation::IsStartupFinalCueVisible() const {
+    if (!IsStartupActive()) return false;
+    const float interval = mode_ == CockpitMode::FullStartup ? 0.45f : 0.2f;
+    const int count = mode_ == CockpitMode::FullStartup ? 6 : 3;
+    const float allGreenHold = mode_ == CockpitMode::FullStartup
+        ? 0.75f : 0.35f;
+    return elapsed_ >= interval * count + 0.35f + allGreenHold;
 }
 
 float CockpitPresentation::GetOverlayAlpha() const {

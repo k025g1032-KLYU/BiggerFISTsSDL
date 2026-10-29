@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Game/GameFlow.h"
+#include "Rendering/CombatRadar.h"
 
 class TutorialSession;
+class TutorialEncounter;
+class TutorialIntroPresentation;
 class CombatSession;
 class FirstPersonGame;
 class UiDrawList;
@@ -14,4 +17,7 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
     double elapsedSeconds, const CockpitPresentation& cockpit,
     bool combatDataVisible, const ModelScene& scene, UiDrawList& list,
     float damageVignetteAlpha = 0.0f,
-    int outputWidth = 1280, int outputHeight = 720);
+    int outputWidth = 1280, int outputHeight = 720,
+    const TutorialEncounter* tutorialEncounter = nullptr,
+    RadarDisplayMode radarMode = RadarDisplayMode::Both,
+    const TutorialIntroPresentation* tutorialIntro = nullptr);

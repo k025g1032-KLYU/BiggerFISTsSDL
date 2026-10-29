@@ -78,8 +78,8 @@ int main(int argc, char** argv) {
             options.presentationTick == -1) {
             char* end = nullptr;
             const long tick = std::strtol(argv[i] + 20, &end, 10);
-            if (*end != '\0' || tick < 0 || tick > 288) {
-                std::fprintf(stderr, "presentation-tick must be 0..288\n");
+            if (*end != '\0' || tick < 0 || tick > 306) {
+                std::fprintf(stderr, "presentation-tick must be 0..306\n");
                 return 1;
             }
             options.presentationTick = static_cast<int>(tick);
@@ -101,9 +101,12 @@ int main(int argc, char** argv) {
         } else if (std::strncmp(argv[i], "--replay-input=", 15) == 0 &&
             options.replayInput.empty() && argv[i][15] != '\0') {
             options.replayInput = argv[i] + 15;
+        } else if (std::strncmp(argv[i], "--encounter-dir=", 16) == 0 &&
+            options.encounterDirectory.empty() && argv[i][16] != '\0') {
+            options.encounterDirectory = argv[i] + 16;
         } else {
             std::fprintf(stderr,
-                "Unknown, duplicate or conflicting option: %s\nUsage: BiggerFISTsSDL [--scene-preview | --missile-unit-model-preview | --first-person-preview | --player-combat-preview | --battle-preview=missile-unit|bomber|charge-unit|day1|day2|boss [--show-hitboxes] | --presentation-preview=boot|cockpit [--presentation-tick=0..288] [--presentation-capture=FILE.bmp]] [--capture-frame=FILE.bmp [--capture-at-frame=0..3599] [--replay-input=FILE]] [--smoke-test] [--smoke-frames=30..3600]\n       BiggerFISTsSDL --dynamic-target-smoke-test\n",
+                "Unknown, duplicate or conflicting option: %s\nUsage: BiggerFISTsSDL [--scene-preview | --missile-unit-model-preview | --first-person-preview | --player-combat-preview | --battle-preview=missile-unit|bomber|charge-unit|day1|day2|boss [--show-hitboxes] | --presentation-preview=boot|cockpit [--presentation-tick=0..306] [--presentation-capture=FILE.bmp]] [--encounter-dir=DIR] [--capture-frame=FILE.bmp [--capture-at-frame=0..3599] [--replay-input=FILE]] [--smoke-test] [--smoke-frames=30..3600]\n       BiggerFISTsSDL --dynamic-target-smoke-test\n",
                 argv[i]);
             return 1;
         }

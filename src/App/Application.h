@@ -20,6 +20,7 @@ struct ApplicationOptions {
     std::string captureFrame;
     int captureAtFrame = -1;
     std::string replayInput;
+    std::string encounterDirectory;
     BattlePreviewKind battlePreview = BattlePreviewKind::None;
 };
 

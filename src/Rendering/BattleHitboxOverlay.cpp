@@ -49,6 +49,9 @@ UiColor Color(BattleHitboxKind kind) {
     case BattleHitboxKind::BossCore: return {0.30f, 0.85f, 1.0f, 0.94f};
     case BattleHitboxKind::BossAttack: return {1.0f, 0.20f, 0.32f, 0.94f};
     case BattleHitboxKind::PlayerAttack: return {0.95f, 0.95f, 1.0f, 0.94f};
+    case BattleHitboxKind::DefenseGenerator:
+        return {1.0f, 0.25f, 0.90f, 0.94f};
+    case BattleHitboxKind::Base: return {0.95f, 0.12f, 0.12f, 0.94f};
     }
     return {};
 }

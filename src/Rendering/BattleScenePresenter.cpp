@@ -3,17 +3,53 @@
 #include "Data/BattleAssetCatalog.h"
 #include "Gameplay/Combat/CombatSession.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
+#include "Gameplay/Tutorial/TutorialIntroPresentation.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
+#include "World/DefenseLayout.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <string_view>
 #include <utility>
 
 namespace {
 constexpr float kDegreesPerRadian = 180.0f / std::numbers::pi_v<float>;
+
+enum class ProjectileRotation { Missile, Bomb, Spike, Cube };
+
+struct ProjectileVisualDefinition {
+    std::string_view assetKey;
+    Vector3 tint{1.0f, 1.0f, 1.0f};
+    bool forceTransparent = false;
+    ProjectileRotation rotation = ProjectileRotation::Bomb;
+    bool hasFlame = false;
+};
+
+std::optional<ProjectileVisualDefinition> ProjectileVisualFor(
+    BattleProjectileType type) {
+    switch (type) {
+    case BattleProjectileType::BaseAttackMissile:
+        return ProjectileVisualDefinition{"missile", {1.0f, 1.0f, 1.0f},
+            false, ProjectileRotation::Missile, true};
+    case BattleProjectileType::WeavingBomb:
+    case BattleProjectileType::WeavingBaseAttackBomb:
+        return ProjectileVisualDefinition{"floating_bomb"};
+    case BattleProjectileType::CrystalSpike:
+        return ProjectileVisualDefinition{"boss_crystal_spike",
+            {0.92f, 0.76f, 1.0f}, true, ProjectileRotation::Spike};
+    case BattleProjectileType::CrystalCube:
+        return ProjectileVisualDefinition{"boss_crystal_cube",
+            {0.62f, 0.92f, 1.0f}, true, ProjectileRotation::Cube};
+    case BattleProjectileType::MechAttackMissile:
+    case BattleProjectileType::StraightLineMissile:
+    case BattleProjectileType::EvasiveBomb:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
 
 Vector3 Add(const Vector3& first, const Vector3& second) {
     return {first.x + second.x, first.y + second.y, first.z + second.z};
@@ -46,6 +82,14 @@ void FirstPersonScenePresenter::ClearDynamic() {
         return model.id.starts_with("battle_") || model.id.starts_with("tutorial_") ||
             model.id.starts_with("fullgame_");
     });
+    // Defense destruction also changes static scene models. Restore their
+    // configured appearance before this presenter is reused for another phase.
+    for (const ModelInstance& initial : initialModels_) {
+        if (initial.id != "front_wall" && initial.id != "defense_generator")
+            continue;
+        if (ModelInstance* model = FindModelById(scene_, initial.id))
+            *model = initial;
+    }
 }
 
 void FirstPersonScenePresenter::QueueVisualEvents(
@@ -137,7 +181,7 @@ void FirstPersonScenePresenter::SyncEnvironment(const FirstPersonGame& game,
 
 void FirstPersonScenePresenter::SyncCockpit(const FirstPersonGame& game,
     const BattleAssetCatalog& assets, bool visible,
-    const CockpitActivation& activation, int practiceModelMode,
+    const CockpitActivation& activation, bool cockpitHidden,
     bool emergency) {
     std::erase_if(scene_.models, [](const ModelInstance& model) {
         return model.id == "fullgame_cockpit" || model.id == "fullgame_helmet";
@@ -164,7 +208,7 @@ void FirstPersonScenePresenter::SyncCockpit(const FirstPersonGame& game,
     for (const char* id : {"right_fist", "right_upper_arm"})
         if (ModelInstance* arm = FindModelById(scene_, id))
             arm->position.y -= armSinkDistance * (1.0f - activation.rightArm);
-    if (!visible || practiceModelMode == 3) return;
+    if (!visible || cockpitHidden) return;
     const ModelInstance* prototype = assets.Find("cockpit");
     if (!prototype) return;
     ModelInstance cockpit = *prototype;
@@ -182,18 +226,7 @@ void FirstPersonScenePresenter::SyncCockpit(const FirstPersonGame& game,
     cockpit.initialXDegrees = 0.0f;
     cockpit.initialYDegrees = game.GetPlayer().GetBodyYaw() * 57.2957795f;
     cockpit.initialZDegrees = 0.0f;
-    if (practiceModelMode != 1) scene_.models.push_back(std::move(cockpit));
-    if (practiceModelMode != 2) if (const ModelInstance* helmetPrototype = assets.Find("helmet")) {
-        ModelInstance helmet = *helmetPrototype;
-        helmet.id = "fullgame_helmet";
-        helmet.position = scene_.cameraPosition;
-        helmet.opacity = 0.45f;
-        helmet.transparent = true;
-        helmet.renderLayer = ModelRenderLayer::FirstPerson;
-        Rotate(helmet, {game.GetCamera().GetPitch(),
-            game.GetCamera().GetYaw(), 0.0f});
-        scene_.models.push_back(std::move(helmet));
-    }
+    scene_.models.push_back(std::move(cockpit));
 }
 
 void FirstPersonScenePresenter::SetCombatThirdPerson(
@@ -215,6 +248,12 @@ void FirstPersonScenePresenter::SyncTutorial(const FirstPersonGame& game,
     std::erase_if(scene_.models, [](const ModelInstance& model) {
         return model.id.starts_with("tutorial_") || model.id.starts_with("battle_");
     });
+    for (const ModelInstance& initial : initialModels_) {
+        if (initial.id != "front_wall" && initial.id != "defense_generator")
+            continue;
+        if (ModelInstance* model = FindModelById(scene_, initial.id))
+            *model = initial;
+    }
     SyncEnvironment(game, assets, true);
     SyncRocketFlames(game, assets);
     SyncVisualEffects(game, assets);
@@ -252,6 +291,17 @@ void FirstPersonScenePresenter::SyncTutorial(const FirstPersonGame& game,
                 std::atan2(tailDirection.x, tailDirection.z), 0.0f});
             scene_.models.push_back(std::move(flame));
         }
+    }
+}
+
+void FirstPersonScenePresenter::ApplyTutorialIntro(
+    const TutorialIntroPresentation& intro) {
+    if (!intro.IsActive()) return;
+    if (ModelInstance* generator = FindModelById(scene_, "defense_generator"))
+        generator->position.y -= 6.0f * (1.0f - intro.GetGeneratorRise());
+    if (ModelInstance* wall = FindModelById(scene_, "front_wall")) {
+        wall->opacity = intro.GetShieldOpacity();
+        wall->transparent = true;
     }
 }
 
@@ -364,9 +414,38 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
     std::erase_if(scene_.models, [](const ModelInstance& model) {
         return model.id.starts_with("battle_") || model.id.starts_with("tutorial_");
     });
+    if (ModelInstance* wall = FindModelById(scene_, "front_wall")) {
+        wall->opacity = battle.GetDefenseBarrierOpacity();
+        wall->transparent = true;
+    }
+    if (ModelInstance* generator = FindModelById(scene_, "defense_generator")) {
+        const bool visible = battle.GetDefenseState() ==
+            DefenseState::ShieldActive;
+        generator->opacity = visible ? 1.0f : 0.0f;
+        generator->scaleAxes = visible ? Vector3{1.0f, 1.0f, 1.0f}
+                                       : Vector3{0.0f, 0.0f, 0.0f};
+    }
     SyncEnvironment(battle.GetPlayerGame(), assets, battle.IsPractice());
     SyncRocketFlames(battle.GetPlayerGame(), assets);
     SyncVisualEffects(battle.GetPlayerGame(), assets);
+    const DefenseShockwaveState& shockwave = battle.GetDefenseShockwave();
+    if (shockwave.active && shockwave.radius > 0.0f) {
+        if (const ModelInstance* prototype = assets.Find("shield_three")) {
+            ModelInstance model = *prototype;
+            model.id = "battle_defense_shockwave";
+            model.position = shockwave.center;
+            const float radius = shockwave.previousRadius +
+                (shockwave.radius - shockwave.previousRadius) *
+                interpolationAlpha;
+            model.scale = radius / 1.35f;
+            model.colorTint = {0.42f, 0.85f, 1.0f};
+            model.opacity = 0.18f * (1.0f - 0.7f *
+                shockwave.elapsed / DefenseLayout::kShockwaveDuration);
+            model.transparent = true;
+            model.renderLayer = ModelRenderLayer::AdditiveEffect;
+            scene_.models.push_back(std::move(model));
+        }
+    }
     if (battle.IsPractice()) {
         if (const ModelInstance* prototype = assets.Find("tutorial_target")) {
             for (const FirstPersonTarget& target : battle.GetPlayerGame().GetTargets()) {
@@ -499,37 +578,35 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
         }
     }
     for (const BattleProjectile& projectile : battle.GetProjectiles()) {
+        const auto visual = ProjectileVisualFor(projectile.type);
+        if (!visual) continue;
         const Vector3 displayPosition = Interpolate(
             projectile.previousPosition, projectile.position,
             interpolationAlpha);
-        const std::string_view key = projectile.type == BattleProjectileType::Missile
-            ? "missile" : projectile.type == BattleProjectileType::FloatingBomb
-            ? "floating_bomb" : projectile.type == BattleProjectileType::CrystalSpike
-            ? "boss_crystal_spike" : "boss_crystal_cube";
-        add(projectile.id, key, displayPosition,
-            1.0f,
-            {1.0f, 1.0f, 1.0f});
+        add(projectile.id, visual->assetKey, displayPosition,
+            1.0f, visual->tint);
         if (ModelInstance* model = FindModelById(scene_, "battle_" + projectile.id)) {
+            if (visual->forceTransparent) model->transparent = true;
             const Vector3 direction = Interpolate(
                 projectile.previousDirection, projectile.direction,
                 interpolationAlpha);
             const float age = projectile.previousAge +
                 (projectile.age - projectile.previousAge) * interpolationAlpha;
-            if (projectile.type == BattleProjectileType::Missile)
+            if (visual->rotation == ProjectileRotation::Missile)
                 Rotate(*model, {0.0f,
                     std::atan2(direction.x, direction.z) +
                         std::numbers::pi_v<float>, 0.0f});
-            else if (projectile.type == BattleProjectileType::CrystalSpike)
+            else if (visual->rotation == ProjectileRotation::Spike)
                 Rotate(*model, {std::numbers::pi_v<float> * 0.5f,
                     std::atan2(direction.x, direction.z), 0.0f});
-            else if (projectile.type == BattleProjectileType::CrystalCube)
+            else if (visual->rotation == ProjectileRotation::Cube)
                 Rotate(*model, {age * 4.1f,
                     age * 5.7f, age * 3.3f});
             else
                 Rotate(*model, {age * 6.5f,
                     age * 5.1f, age * 3.8f});
         }
-        if (projectile.type == BattleProjectileType::Missile) {
+        if (visual->hasFlame) {
             const Vector3 direction = Interpolate(projectile.previousDirection,
                 projectile.direction, interpolationAlpha);
             const Vector3 tail{-direction.x, -direction.y, -direction.z};
@@ -618,6 +695,7 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
                     {1.0f, 1.0f, 1.0f});
                 if (ModelInstance* crystal = FindModelById(scene_,
                         "battle_boss_spike_slot_" + std::to_string(index))) {
+                    crystal->transparent = true;
                     if (hasRoot) crystal->parentWorld = rootWorld;
                     Rotate(*crystal, pose.spikes[index].rotation);
                 }
@@ -632,6 +710,7 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
                     {1.0f, 1.0f, 1.0f});
                 if (ModelInstance* crystal = FindModelById(scene_,
                         "battle_boss_cube_slot_" + std::to_string(index))) {
+                    crystal->transparent = true;
                     if (hasRoot) crystal->parentWorld = rootWorld;
                     Rotate(*crystal, pose.cubes[index].rotation);
                 }

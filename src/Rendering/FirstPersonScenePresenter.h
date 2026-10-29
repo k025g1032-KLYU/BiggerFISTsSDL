@@ -8,6 +8,7 @@ class FirstPersonGame;
 class PunchArm;
 class CombatSession;
 class BattleAssetCatalog;
+class TutorialIntroPresentation;
 struct CockpitActivation;
 struct BattleVisualEvent;
 enum class BattleVisualEffect;
@@ -23,10 +24,11 @@ public:
     void AdvanceVisualTime(double seconds);
     void SyncTutorial(const FirstPersonGame& game, const BattleAssetCatalog& assets,
         bool showTargets);
+    void ApplyTutorialIntro(const TutorialIntroPresentation& intro);
     void ClearDynamic();
     void SyncCockpit(const FirstPersonGame& game, const BattleAssetCatalog& assets,
         bool visible, const CockpitActivation& activation,
-        int practiceModelMode = 0, bool emergency = false);
+        bool cockpitHidden = false, bool emergency = false);
     void SetCombatThirdPerson(const FirstPersonGame& game, bool enabled);
     const ModelScene& GetScene() const { return scene_; }
 

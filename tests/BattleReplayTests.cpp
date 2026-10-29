@@ -4,14 +4,17 @@
 #include "Gameplay/Combat/CombatSession.h"
 #include "Gameplay/Combat/EncounterConfig.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
+#include "Gameplay/Tutorial/TutorialIntroPresentation.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
 #include "Platform/FixedStepClock.h"
 #include "Rendering/FirstPersonScenePresenter.h"
+#include "World/DefenseLayout.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <numbers>
 #include <string>
 #include <string_view>
 
@@ -28,13 +31,151 @@ struct ReplayResult {
     int attacksLaunched = 0;
 };
 
+bool VerifyDefensePresentationReset(BattleCombatConfig combat) {
+    combat.enemy.generatorHitPoints = 1;
+    FirstPersonGame player(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Practice, player, {}, combat);
+    ModelScene scene;
+    scene.models.front().id = "front_wall";
+    ModelInstance generator;
+    generator.id = "defense_generator";
+    scene.models.push_back(generator);
+    FirstPersonScenePresenter presenter(scene);
+    BattleAssetCatalog assets;
+    assets.Add("shield_three", ModelInstance{});
+    assets.Add("explosion_flash", ModelInstance{});
+    assets.Add("explosion_fire", ModelInstance{});
+    assets.Add("explosion_smoke", ModelInstance{});
+    GameInput input{};
+    input.practiceCommand = PracticeCommand::SingleMissile;
+    session.Update(kStep, input, 0.0f, 0.0f);
+    for (int step = 0; step < 1500 &&
+            session.GetDefenseState() == DefenseState::ShieldActive; ++step)
+        session.Update(kStep, {}, 0.0f, 0.0f);
+    if (session.GetDefenseState() != DefenseState::ShieldFading) {
+        std::puts("FAIL: defense presentation test never reached shield fading");
+        return false;
+    }
+    presenter.QueueVisualEvents(session.GetVisualEvents());
+    presenter.Sync(player);
+    presenter.SyncBattle(session, assets);
+    const auto& breakModels = presenter.GetScene().models;
+    const auto flash = std::find_if(breakModels.begin(), breakModels.end(),
+        [](const ModelInstance& model) {
+            return model.id.starts_with("battle_effect_") &&
+                model.id.ends_with("_flash") &&
+                std::abs(model.position.z -
+                    (DefenseLayout::kWallZ + 0.5f)) <= 0.0001f;
+        });
+    if (flash == breakModels.end() ||
+        flash->renderLayer != ModelRenderLayer::AdditiveEffect) {
+        std::puts("FAIL: generator flash is missing or behind the shield wall");
+        return false;
+    }
+    session.Update(kStep, {}, 0.0f, 0.0f);
+    presenter.AdvanceVisualTime(kStep);
+    presenter.QueueVisualEvents(session.GetVisualEvents());
+    presenter.Sync(player);
+    presenter.SyncBattle(session, assets, 1.0f);
+    const ModelInstance* wave = FindModelById(presenter.GetScene(),
+        "battle_defense_shockwave");
+    if (!wave || wave->opacity <= 0.0f || wave->opacity >= 0.2f ||
+        std::abs(wave->scale - session.GetDefenseShockwave().radius / 1.35f) >
+            0.0001f || wave->position.z != DefenseLayout::kWallZ) {
+        std::puts("FAIL: the low-opacity shockwave model did not follow simulation radius");
+        return false;
+    }
+    for (int step = 0; step < 1500 &&
+            session.GetDefenseState() != DefenseState::BaseExposed; ++step)
+        session.Update(kStep, {}, 0.0f, 0.0f);
+    if (session.GetDefenseState() != DefenseState::BaseExposed) return false;
+    presenter.Sync(player);
+    presenter.SyncBattle(session, assets);
+    if (FindModelById(presenter.GetScene(), "front_wall")->opacity != 0.0f ||
+        FindModelById(presenter.GetScene(), "defense_generator")->scaleAxes.x != 0.0f)
+        return false;
+
+    // Reuse the same presenter, as a new Tutorial does after returning to Title.
+    presenter.ClearDynamic();
+    presenter.Sync(player);
+    presenter.SyncTutorial(player, assets, false);
+    const ModelInstance* wall = FindModelById(presenter.GetScene(), "front_wall");
+    const ModelInstance* restored = FindModelById(presenter.GetScene(), "defense_generator");
+    if (wall->opacity != 1.0f || wall->transparent || restored->opacity != 1.0f ||
+        restored->scaleAxes.x != 1.0f) return false;
+
+    session.Reset();
+    presenter.Sync(player);
+    presenter.SyncBattle(session, assets);
+    return FindModelById(presenter.GetScene(), "front_wall")->opacity == 1.0f &&
+        FindModelById(presenter.GetScene(), "defense_generator")->scaleAxes.x == 1.0f;
+}
+
+bool VerifyTutorialIntroPresentation() {
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    player.BeginTutorialBaseBriefing();
+    if (player.GetCamera().GetTarget().z <= player.GetCamera().GetPosition().z ||
+        player.GetPlayer().GetBodyYaw() != 0.0f) return false;
+    TutorialIntroPresentation intro;
+    intro.Start();
+    for (int tick = 0; tick < TutorialIntroPresentation::kRadioBeepTicks; ++tick)
+        intro.Update();
+    for (int tick = 0; tick < 24; ++tick) intro.Update();
+    player.SetTutorialBaseBriefingProgress(intro.GetBaseFacingProgress());
+    const Vector3 halfway = player.GetCamera().GetTarget();
+    if (halfway.x <= player.GetCamera().GetPosition().x ||
+        std::abs(halfway.z - player.GetCamera().GetPosition().z) > 0.0001f)
+        return false;
+    for (int tick = 24; tick < 48; ++tick) intro.Update();
+    player.SetTutorialBaseBriefingProgress(intro.GetBaseFacingProgress());
+    if (player.GetCamera().GetTarget().z >= player.GetCamera().GetPosition().z ||
+        player.GetPlayer().GetBodyYaw() != 0.0f) return false;
+    ModelScene scene;
+    scene.models.front().id = "front_wall";
+    scene.models.front().transparent = true;
+    ModelInstance generator;
+    generator.id = "defense_generator";
+    generator.position = {0.0f, 4.65f, -16.0f};
+    scene.models.push_back(generator);
+    FirstPersonScenePresenter presenter(scene);
+    BattleAssetCatalog assets;
+    intro.Start();
+    presenter.Sync(player);
+    presenter.SyncTutorial(player, assets, false);
+    presenter.ApplyTutorialIntro(intro);
+    const ModelInstance* rising = FindModelById(presenter.GetScene(),
+        "defense_generator");
+    const ModelInstance* shield = FindModelById(presenter.GetScene(),
+        "front_wall");
+    if (!rising || !shield || std::abs(rising->position.y + 1.35f) > 0.0001f ||
+        shield->opacity != 0.0f) return false;
+    for (int tick = 0; tick <
+            TutorialIntroPresentation::kRadioBeepTicks + 170; ++tick)
+        intro.Update();
+    presenter.Sync(player);
+    presenter.SyncTutorial(player, assets, false);
+    presenter.ApplyTutorialIntro(intro);
+    rising = FindModelById(presenter.GetScene(), "defense_generator");
+    shield = FindModelById(presenter.GetScene(), "front_wall");
+    if (std::abs(rising->position.y - 4.65f) > 0.0001f ||
+        shield->opacity <= 0.0f || shield->opacity >= 1.0f) return false;
+    intro.Reset();
+    presenter.Sync(player);
+    presenter.SyncTutorial(player, assets, false);
+    rising = FindModelById(presenter.GetScene(), "defense_generator");
+    shield = FindModelById(presenter.GetScene(), "front_wall");
+    return std::abs(rising->position.y - 4.65f) < 0.0001f &&
+        shield->opacity == 1.0f;
+}
+
 bool VerifyCockpitMount() {
     FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{});
     BattleAssetCatalog assets;
     ModelInstance prototype{};
     assets.Add("cockpit", prototype);
-    assets.Add("helmet", prototype);
     FirstPersonScenePresenter presenter(ModelScene{});
     const auto check = [&](CockpitActivation activation, bool emergency,
             float expectedHeight) {
@@ -43,10 +184,9 @@ bool VerifyCockpitMount() {
         const ModelScene& scene = presenter.GetScene();
         const ModelInstance* cockpit = FindModelById(scene, "fullgame_cockpit");
         const ModelInstance* helmet = FindModelById(scene, "fullgame_helmet");
-        return cockpit && helmet &&
+        return cockpit && !helmet &&
             std::abs(scene.cameraPosition.y - expectedHeight) < 0.0001f &&
             std::abs(cockpit->position.y - expectedHeight) < 0.0001f &&
-            std::abs(helmet->position.y - expectedHeight) < 0.0001f &&
             std::abs((scene.cameraTarget.y - scene.cameraPosition.y) -
                 (player.GetCamera().GetTarget().y -
                     player.GetCamera().GetPosition().y)) < 0.0001f;
@@ -55,7 +195,13 @@ bool VerifyCockpitMount() {
         check({0.5f, 0.25f, 0.5f, 0.5f}, false, 4.325f) &&
         check({}, false, 5.85f) &&
         check({0.0f, 0.0f, 0.0f, 0.0f}, true, 5.20f) &&
-        check({}, true, 5.85f);
+        check({}, true, 5.85f) &&
+        ([&] {
+            presenter.Sync(player);
+            presenter.SyncCockpit(player, assets, true, {}, 1);
+            return !FindModelById(presenter.GetScene(), "fullgame_cockpit") &&
+                !FindModelById(presenter.GetScene(), "fullgame_helmet");
+        }());
 }
 
 bool VerifyTutorialProjectileModel() {
@@ -131,6 +277,102 @@ bool VerifyTutorialVisualEffects() {
         !FindModelById(presenter.GetScene(), "battle_effect_2") &&
         !FindModelById(presenter.GetScene(), "battle_effect_3") &&
         !FindModelById(presenter.GetScene(), "battle_effect_4_flash");
+}
+
+bool VerifyCrystalPresentation(const BattleCombatConfig& combat) {
+    BattleCombatConfig crystalCombat = combat;
+    crystalCombat.boss.idleDecisionInterval = 100.0f;
+    crystalCombat.boss.crystalSpikeInitialDelay = 0.05f;
+    crystalCombat.boss.crystalSpikeInterval = 100.0f;
+    crystalCombat.boss.crystalCubeInitialDelay = 0.05f;
+    crystalCombat.boss.crystalCubeInterval = 100.0f;
+    FirstPersonGame player(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Boss, player, {}, crystalCombat);
+    session.Start(true);
+    BattleAssetCatalog assets;
+    for (const char* key : {"boss_core", "boss_cone_left",
+            "boss_cone_right", "boss_cone_lower",
+            "boss_crystal_spike", "boss_crystal_cube"}) {
+        ModelInstance model{};
+        if (std::string_view(key) == "boss_crystal_spike")
+            model.meshIndex = 41;
+        else if (std::string_view(key) == "boss_crystal_cube")
+            model.meshIndex = 42;
+        assets.Add(key, model);
+    }
+    FirstPersonScenePresenter presenter(ModelScene{});
+    presenter.SyncBattle(session, assets);
+    for (const char* id : {"battle_boss_spike_slot_0",
+            "battle_boss_cube_slot_0"}) {
+        const ModelInstance* halo = FindModelById(presenter.GetScene(), id);
+        if (!halo || !halo->transparent ||
+            halo->colorTint.x != 1.0f || halo->colorTint.y != 1.0f ||
+            halo->colorTint.z != 1.0f) return false;
+    }
+    bool sawSpike = false;
+    bool sawCube = false;
+    bool sawCubeRise = false;
+    bool sawCubeDisappear = false;
+    float previousCubeProgress = 0.0f;
+    for (int tick = 0; tick < 700 && (!sawSpike || !sawCube); ++tick) {
+        session.Update(kStep, {}, 0.0f, 0.0f);
+        presenter.SyncBattle(session, assets);
+        const BattleBoss* boss = session.GetBoss();
+        if (!boss) return false;
+        const BossCrystalSlot& cubeSlot = boss->GetCubeSlots()[0];
+        const ModelInstance* haloCube = FindModelById(presenter.GetScene(),
+            "battle_boss_cube_slot_0");
+        if (cubeSlot.launchTime > 0.0f) {
+            const BossVisualPose pose = boss->GetVisualPose();
+            const float angle = pose.crystalAngle +
+                std::numbers::pi_v<float> * 0.25f;
+            const float baseY = std::sin(angle) *
+                crystalCombat.boss.crystalHaloRadius * 0.76f;
+            const float expectedY = std::min(
+                crystalCombat.boss.crystalExitWorldY - boss->GetPosition().y,
+                baseY + cubeSlot.launchTime *
+                    crystalCombat.boss.crystalLaunchSpeed);
+            if (!haloCube || haloCube->meshIndex != 42 ||
+                !haloCube->parentWorld ||
+                std::abs(haloCube->position.y - expectedY) > 0.001f) {
+                std::puts("FAIL: Cube halo missing or not rising with its launch slot");
+                return false;
+            }
+            sawCubeRise |= cubeSlot.launchTime > 0.35f &&
+                cubeSlot.launchTime < 0.75f &&
+                cubeSlot.launchTime > previousCubeProgress;
+            previousCubeProgress = cubeSlot.launchTime;
+        } else if (previousCubeProgress > 0.0f &&
+            cubeSlot.reloadTime > 0.0f) {
+            if (haloCube) {
+                std::puts("FAIL: launched Cube remained in the halo during reload");
+                return false;
+            }
+            sawCubeDisappear = true;
+        }
+        for (const BattleProjectile& projectile : session.GetProjectiles()) {
+            if (projectile.type != BattleProjectileType::CrystalSpike &&
+                projectile.type != BattleProjectileType::CrystalCube) continue;
+            const ModelInstance* model = FindModelById(presenter.GetScene(),
+                "battle_" + projectile.id);
+            const Vector3 expected = projectile.type ==
+                BattleProjectileType::CrystalSpike
+                ? Vector3{0.92f, 0.76f, 1.0f}
+                : Vector3{0.62f, 0.92f, 1.0f};
+            const std::size_t expectedMesh = projectile.type ==
+                BattleProjectileType::CrystalSpike ? 41u : 42u;
+            if (!model || model->meshIndex != expectedMesh ||
+                !model->transparent ||
+                model->renderLayer != ModelRenderLayer::World ||
+                model->colorTint.x != expected.x ||
+                model->colorTint.y != expected.y ||
+                model->colorTint.z != expected.z) return false;
+            sawSpike |= projectile.type == BattleProjectileType::CrystalSpike;
+            sawCube |= projectile.type == BattleProjectileType::CrystalCube;
+        }
+    }
+    return sawSpike && sawCube && sawCubeRise && sawCubeDisappear;
 }
 
 bool VerifyPracticeBossFinalEffect(const BattleCombatConfig& combat) {
@@ -283,7 +525,7 @@ bool VerifyEnemyInterpolation(const BattleCombatConfig& combat) {
     for (int tick = 0; tick < 900; ++tick) {
         session.Update(kStep, {}, 0.0f, 0.0f);
         for (const BattleProjectile& projectile : session.GetProjectiles()) {
-            if (projectile.type != BattleProjectileType::Missile ||
+            if (projectile.type != BattleProjectileType::BaseAttackMissile ||
                 std::abs(projectile.direction.x -
                     projectile.previousDirection.x) < 0.00001f) continue;
             for (float alpha : {0.0f, 0.5f, 1.0f}) {
@@ -411,7 +653,7 @@ ReplayResult Play(BattlePreviewKind kind, int renderFps,
     // The scripted controller does not intercept crystals; Base damage and
     // GameOver are verified separately from this input-driven clear replay.
     if (kind == BattlePreviewKind::Boss)
-        replayCombat.enemy.baseHitPoints = 20;
+        replayCombat.enemy.generatorHitPoints = 20;
     CombatSession session(kind, player, encounter, replayCombat);
     FixedStepClock clock;
     GameInput start{};
@@ -726,6 +968,14 @@ int main(int argc, char** argv) {
         std::puts("FAIL: Boss core, cone or crystal parent transform differed from the original hierarchy");
         return 1;
     }
+    if (!VerifyDefensePresentationReset(combat)) {
+        std::puts("FAIL: destroyed defense visuals leaked into the next Tutorial or reset");
+        return 1;
+    }
+    if (!VerifyTutorialIntroPresentation()) {
+        std::puts("FAIL: tutorial briefing camera, generator or shield presentation");
+        return 1;
+    }
     if (!VerifyUltimateFormationPose()) {
         std::puts("FAIL: Ultimate fists and upper arms did not converge together");
         return 1;
@@ -740,6 +990,10 @@ int main(int argc, char** argv) {
     }
     if (!VerifyTutorialVisualEffects()) {
         std::puts("FAIL: tutorial shield and explosion effects were not rendered");
+        return 1;
+    }
+    if (!VerifyCrystalPresentation(combat)) {
+        std::puts("FAIL: Boss Spike/Cube tint or transparency differed from the original");
         return 1;
     }
     if (!VerifyPracticeBossFinalEffect(combat)) {
@@ -759,7 +1013,9 @@ int main(int argc, char** argv) {
             if (result.phase != BattlePhase::Clear ||
                 result.attacksLaunched == 0 ||
                 ((kind == BattlePreviewKind::Day1 ||
-                    kind == BattlePreviewKind::Day2) && result.wave != 2) ||
+                    kind == BattlePreviewKind::Day2) && result.wave !=
+                    static_cast<int>((kind == BattlePreviewKind::Day1
+                        ? day1.waves.size() : day2.waves.size()) - 1)) ||
                 (kind == BattlePreviewKind::Boss &&
                     result.bossHitPoints != 0)) {
                 std::puts("FAIL: input-driven battle did not reach Clear");
@@ -767,10 +1023,10 @@ int main(int argc, char** argv) {
             }
         }
     }
-    FirstPersonGame retryPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
+    FirstPersonGame retryPlayer(GameConfig{}, {20.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{});
     BattleCombatConfig retryConfig = combat;
-    retryConfig.enemy.baseHitPoints = 1;
+    retryConfig.enemy.generatorHitPoints = 1;
     CombatSession retrySession(BattlePreviewKind::MissileUnit,
         retryPlayer, {}, retryConfig);
     GameInput enter{};
@@ -790,6 +1046,9 @@ int main(int argc, char** argv) {
         landingCues += inStep;
     }
     if (retrySession.GetPhase() != BattlePhase::GameOver ||
+        retrySession.GetGeneratorHitPoints() != 0 ||
+        retrySession.GetBaseHitPoints() != 0 ||
+        retryPlayer.GetVitality().IsDefeated() ||
         landingCues != 1) {
         std::puts("FAIL: unattended battle did not reach GameOver");
         return 1;
@@ -798,6 +1057,8 @@ int main(int argc, char** argv) {
     reset.resetTarget.pressed = true;
     retrySession.Update(kStep, reset, 0.0f, 0.0f);
     if (retrySession.GetPhase() != BattlePhase::Ready ||
+        retrySession.GetDefenseState() != DefenseState::ShieldActive ||
+        retrySession.GetGeneratorHitPoints() != 1 ||
         retrySession.GetBaseHitPoints() != 1 ||
         !retrySession.GetEnemies().empty()) {
         std::puts("FAIL: R did not reset the battle after GameOver");

@@ -61,6 +61,10 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     result.rightMouseDown = input.IsMouseButtonDown(SDL_BUTTON_RIGHT);
     result.shiftDown = input.IsKeyDown(SDL_SCANCODE_LSHIFT) ||
         input.IsKeyDown(SDL_SCANCODE_RSHIFT);
+    result.cycleRadarMode = {input.IsKeyDown(SDL_SCANCODE_B) && !result.shiftDown,
+        input.IsKeyPressed(SDL_SCANCODE_B) && !result.shiftDown &&
+            (input.GetPressModifiers(SDL_SCANCODE_B) & SDL_KMOD_SHIFT) == 0,
+        input.IsKeyReleased(SDL_SCANCODE_B) && !result.shiftDown};
     const bool ctrl = input.IsKeyDown(SDL_SCANCODE_LCTRL) ||
         input.IsKeyDown(SDL_SCANCODE_RCTRL);
     if (!ctrl) {
@@ -85,7 +89,8 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
         else if (pressed(SDL_SCANCODE_F7)) result.practiceCommand = PracticeCommand::BossStartup;
         else if (pressed(SDL_SCANCODE_F8)) result.practiceCommand = PracticeCommand::SystemOffline;
         else if (shiftedCommand) {
-            if (pressed(SDL_SCANCODE_1)) result.practiceCommand = PracticeCommand::SingleMissile;
+            if (pressed(SDL_SCANCODE_B)) result.practiceCommand = PracticeCommand::BossBoxer;
+            else if (pressed(SDL_SCANCODE_1)) result.practiceCommand = PracticeCommand::SingleMissile;
             else if (pressed(SDL_SCANCODE_2)) result.practiceCommand = PracticeCommand::MissileLine;
             else if (pressed(SDL_SCANCODE_3)) result.practiceCommand = PracticeCommand::FloatingBombs;
             else if (pressed(SDL_SCANCODE_4)) result.practiceCommand = PracticeCommand::MixedProjectiles;
@@ -101,7 +106,6 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
             else if (pressed(SDL_SCANCODE_9)) result.practiceCommand = PracticeCommand::BossConeCharge;
             else if (pressed(SDL_SCANCODE_0) || pressed(SDL_SCANCODE_KP_0))
                 result.practiceCommand = PracticeCommand::BossSpawn;
-            else if (pressed(SDL_SCANCODE_B)) result.practiceCommand = PracticeCommand::BossBoxer;
             else if (pressed(SDL_SCANCODE_C)) result.practiceCommand = PracticeCommand::BossNeedleCombo;
             else if (pressed(SDL_SCANCODE_N)) result.practiceCommand = PracticeCommand::BossFullBarrage;
             else if (pressed(SDL_SCANCODE_M)) result.practiceCommand = PracticeCommand::BossSpreadBurst;
@@ -137,6 +141,7 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     const ActionState south = button(SDL_GAMEPAD_BUTTON_SOUTH);
     const ActionState start = button(SDL_GAMEPAD_BUTTON_START);
     const ActionState rightStick = button(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+    const ActionState leftStick = button(SDL_GAMEPAD_BUTTON_LEFT_STICK);
     const ActionState back = button(SDL_GAMEPAD_BUTTON_BACK);
     const ActionState leftShoulder = button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
     const ActionState rightShoulder = button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
@@ -166,6 +171,8 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     result.skip.down |= start.down;
     result.switchView.pressed |= rightStick.pressed;
     result.toggleCombatData.pressed |= back.pressed;
+    result.cycleRadarMode.pressed |= leftStick.pressed;
+    result.cycleRadarMode.down |= leftStick.down;
     previousLeftTrigger_ = leftTrigger;
     previousRightTrigger_ = rightTrigger;
 

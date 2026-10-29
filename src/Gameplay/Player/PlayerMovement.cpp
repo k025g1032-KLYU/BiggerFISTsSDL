@@ -1,6 +1,7 @@
 #include "Gameplay/Player/PlayerMovement.h"
 
 #include "Gameplay/Player/FirstPersonTuning.h"
+#include "World/DefenseLayout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -237,7 +238,8 @@ void PlayerMovement::Update(double deltaSeconds, float moveRight, float moveForw
 
     const float minimumX = FirstPersonTuning::kBattlefieldMinimumX + FirstPersonTuning::kPlayerColliderRadius;
     const float maximumX = FirstPersonTuning::kBattlefieldMaximumX - FirstPersonTuning::kPlayerColliderRadius;
-    const float minimumZ = FirstPersonTuning::kBattlefieldMinimumZ + FirstPersonTuning::kPlayerColliderRadius;
+    const float minimumZ = battlefieldMinimumZ_ +
+        FirstPersonTuning::kPlayerColliderRadius;
     const float maximumZ = FirstPersonTuning::kBattlefieldMaximumZ - FirstPersonTuning::kPlayerColliderRadius;
     if (position_.x < minimumX) {
         position_.x = minimumX;
@@ -262,18 +264,18 @@ void PlayerMovement::Update(double deltaSeconds, float moveRight, float moveForw
 }
 
 void PlayerMovement::ResolveResearchInstituteCollision() {
-    const float minimumDistance = FirstPersonTuning::kResearchInstituteColliderRadius +
+    const float minimumDistance = DefenseLayout::kBaseRadius +
         FirstPersonTuning::kPlayerColliderRadius +
         FirstPersonTuning::kPlayerResearchInstituteCollisionMargin;
-    const float centerZ = FirstPersonTuning::kBattlefieldMinimumZ;
-    float outwardX = position_.x;
+    const float centerZ = DefenseLayout::kBasePosition.z;
+    float outwardX = position_.x - DefenseLayout::kBasePosition.x;
     float outwardZ = position_.z - centerZ;
     float distanceSquared = outwardX * outwardX + outwardZ * outwardZ;
     if (distanceSquared >= minimumDistance * minimumDistance) {
         return;
     }
     if (distanceSquared <= 0.00001f) {
-        outwardX = previousPosition_.x;
+        outwardX = previousPosition_.x - DefenseLayout::kBasePosition.x;
         outwardZ = previousPosition_.z - centerZ;
         distanceSquared = outwardX * outwardX + outwardZ * outwardZ;
         if (distanceSquared <= 0.00001f) {
@@ -285,7 +287,8 @@ void PlayerMovement::ResolveResearchInstituteCollision() {
     const float inverseDistance = 1.0f / std::sqrt(distanceSquared);
     outwardX *= inverseDistance;
     outwardZ *= inverseDistance;
-    position_.x = outwardX * minimumDistance;
+    position_.x = DefenseLayout::kBasePosition.x +
+        outwardX * minimumDistance;
     position_.z = centerZ + outwardZ * minimumDistance;
     const float inwardSpeed = velocity_.x * outwardX + velocity_.z * outwardZ;
     if (inwardSpeed < 0.0f) {

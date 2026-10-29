@@ -1,6 +1,8 @@
 #include "Gameplay/Player/PunchArm.h"
 
 #include "Gameplay/Player/FirstPersonTuning.h"
+#include "Gameplay/SimulationTiming.h"
+#include "World/DefenseLayout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -171,6 +173,33 @@ RocketPreviewTrajectory PunchArm::GetRocketPreviewTrajectory(
     return {start, direction, CalculateRocketMaximumRange(start, direction)};
 }
 
+RocketAimTrajectory PunchArm::GetRocketAimTrajectory(
+    const Vector3& playerPosition, float bodyYaw) const {
+    const RocketPreviewTrajectory preview =
+        GetRocketPreviewTrajectory(playerPosition, bodyYaw);
+    if (preview.flightDistance <= 0.0f) return {};
+
+    const float avoidanceDistance = CalculateRocketBaseAvoidanceDistance(
+        preview.start, preview.direction);
+    const float flightDistance = std::min(preview.flightDistance,
+        avoidanceDistance);
+    float damageDistance = flightDistance;
+    if (avoidanceDistance <= preview.flightDistance) {
+        // The step that reaches the Base avoidance boundary starts the return
+        // and does not produce a Rocket Punch hit event.
+        const float stepDistance = config_.rocketSpeed *
+            static_cast<float>(SimulationTiming::kFixedStepSeconds);
+        if (stepDistance > 0.0f) {
+            const float damagingSteps = std::max(0.0f,
+                std::ceil((avoidanceDistance - kEpsilon) / stepDistance) - 1.0f);
+            damageDistance = std::min(flightDistance,
+                damagingSteps * stepDistance);
+        }
+    }
+    return {preview.start, preview.direction,
+        flightDistance, damageDistance};
+}
+
 Vector3 PunchArm::CalculateChargePosition(const Vector3& playerPosition,
     float bodyYaw) const {
     const Vector3 home = CalculateHomePosition(playerPosition, bodyYaw);
@@ -212,7 +241,7 @@ float PunchArm::CalculateRocketMaximumRange(const Vector3& start,
             FirstPersonTuning::kBattlefieldMinimumX,
             FirstPersonTuning::kBattlefieldMaximumX) ||
         !clipAxis(start.z, direction.z,
-            FirstPersonTuning::kBattlefieldMinimumZ,
+            battlefieldMinimumZ_,
             FirstPersonTuning::kBattlefieldMaximumZ)) {
         return config_.rocketBattlefieldExitMargin;
     }
@@ -222,9 +251,29 @@ float PunchArm::CalculateRocketMaximumRange(const Vector3& start,
 
 float PunchArm::CalculateRocketBaseAvoidanceDistance(const Vector3& start,
     const Vector3& direction) const {
-    const Vector3 baseCenter{0.0f, 0.0f, FirstPersonTuning::kBattlefieldMinimumZ};
+    if (defenseBarrierActive_) {
+        if (direction.z >= -kEpsilon) {
+            return std::numeric_limits<float>::infinity();
+        }
+        const float margin = FirstPersonTuning::kFistRadius +
+            config_.rocketBaseAvoidanceMargin;
+        const float contactZ = DefenseLayout::kWallZ + margin;
+        const float distance = (contactZ - start.z) / direction.z;
+        if (distance < 0.0f) {
+            return std::numeric_limits<float>::infinity();
+        }
+        const float contactX = start.x + direction.x * distance;
+        if (contactX < DefenseLayout::kWallMinimumX - margin ||
+            contactX > DefenseLayout::kWallMaximumX + margin ||
+            start.y < DefenseLayout::kWallMinimumY - margin ||
+            start.y > DefenseLayout::kWallMaximumY + margin) {
+            return std::numeric_limits<float>::infinity();
+        }
+        return distance;
+    }
+    const Vector3 baseCenter = DefenseLayout::kBasePosition;
     const Vector3 fromBase = Subtract(start, baseCenter);
-    const float radius = FirstPersonTuning::kResearchInstituteColliderRadius +
+    const float radius = DefenseLayout::kBaseRadius +
         FirstPersonTuning::kFistRadius + config_.rocketBaseAvoidanceMargin;
     const float projection = DotVectors(fromBase, direction);
     const float perpendicularDistanceSquared = DotVectors(fromBase, fromBase) -
@@ -239,6 +288,21 @@ float PunchArm::CalculateRocketBaseAvoidanceDistance(const Vector3& start,
         return std::numeric_limits<float>::infinity();
     }
     return std::max(0.0f, -projection - halfChord);
+}
+
+void PunchArm::SetDefenseBarrierActive(bool active) {
+    if (defenseBarrierActive_ == active) return;
+    defenseBarrierActive_ = active;
+    battlefieldMinimumZ_ = active ? DefenseLayout::kWallZ :
+        DefenseLayout::kRearBoundaryZ;
+    if (state_ != PunchArmState::RocketFlying) return;
+    rocketMaximumRange_ = rocketTravelDistance_ +
+        CalculateRocketMaximumRange(fistPosition_, punchDirection_);
+    const float avoidance = CalculateRocketBaseAvoidanceDistance(
+        fistPosition_, punchDirection_);
+    rocketBaseAvoidanceDistance_ = std::isfinite(avoidance)
+        ? rocketTravelDistance_ + avoidance
+        : std::numeric_limits<float>::infinity();
 }
 
 void PunchArm::BeginPunch(const Vector3& playerPosition, float bodyYaw) {
