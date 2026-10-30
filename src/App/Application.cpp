@@ -27,6 +27,9 @@
 #include "Gameplay/Combat/EncounterConfig.h"
 #include "Data/StoryConfig.h"
 #include "Game/GameFlow.h"
+#include "Game/PlayDataReporter.h"
+#include "Platform/PlayTelemetry.h"
+#include "Platform/TelemetryHttp.h"
 #include "Gameplay/Tutorial/TutorialSession.h"
 #include "Gameplay/Tutorial/TutorialEncounter.h"
 #include "Gameplay/Tutorial/TutorialIntroPresentation.h"
@@ -44,6 +47,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -52,6 +56,12 @@
 #include <vector>
 
 namespace {
+template <class Action>
+struct ScopeExit {
+    Action action;
+    ~ScopeExit() { action(); }
+};
+
 constexpr float kProjectileDamageVignetteDuration = 0.2f;
 constexpr float kProjectileDamageVignetteAlpha = 0.4f;
 constexpr float kChargeDamageVignetteDuration = 0.4f;
@@ -143,6 +153,30 @@ int Application::Run(const ApplicationOptions& options) {
         ? executableDirectory : std::filesystem::path(std::u8string(
             reinterpret_cast<const char8_t*>(options.encounterDirectory.data()),
             options.encounterDirectory.size()));
+    std::unique_ptr<PlayTelemetry> playTelemetry;
+    std::unique_ptr<PlayDataReporter> playDataReporter;
+#ifdef BIGGERFISTS_RELEASE_TELEMETRY
+    if (fullGame && !battlePreview && !options.presentationPreview &&
+        !options.smokeTest && !scriptedReplay) {
+        const std::string endpoint = LoadTelemetryEndpoint(
+            executableDirectory / "telemetry.cfg");
+        if (!endpoint.empty()) {
+            char* preferencePath = SDL_GetPrefPath("BiggerFISTs", "BiggerFISTsSDL");
+            if (preferencePath) {
+                playTelemetry = std::make_unique<PlayTelemetry>(
+                    std::filesystem::path(std::u8string(
+                        reinterpret_cast<const char8_t*>(preferencePath))),
+                    BIGGERFISTS_BUILD_ID,
+                    [endpoint](std::string_view body) {
+                        return SendTelemetryBatch(endpoint, body);
+                    });
+                SDL_free(preferencePath);
+                playDataReporter = std::make_unique<PlayDataReporter>(
+                    *playTelemetry, executableDirectory, encounterDirectory);
+            }
+        }
+    }
+#endif
     std::vector<MeshData> meshes;
     ModelScene previewScene;
     std::vector<FirstPersonTarget> firstPersonTargets;
@@ -399,12 +433,17 @@ int Application::Run(const ApplicationOptions& options) {
     RadarDisplayMode radarMode = RadarDisplayMode::CenterOnly;
     bool cockpitHidden = false;
     double fullGameElapsed = 0.0;
+    std::uint64_t playDataTick = 0;
     float damageVignetteRemaining = 0.0f;
     float damageVignetteDuration = 0.0f;
     float damageVignettePeakAlpha = 0.0f;
     bool offlineRestartCuePlayed = false;
     bool showHitboxes = options.showHitboxes;
     const Uint64 smokeStarted = SDL_GetTicks();
+    if (playDataReporter && playTelemetry && !playTelemetry->NeedsNotice() &&
+        playTelemetry->IsEnabled() && gameFlow && firstPersonGame)
+        playDataReporter->Update(0, FlowPhase::Title, FlowPhase::Title,
+            nullptr, nullptr, *firstPersonGame, {});
 
     while (isRunning) {
         const Uint64 frameStarted = SDL_GetTicksNS();
@@ -445,6 +484,29 @@ int Application::Run(const ApplicationOptions& options) {
         GameInput gameInput = scriptedReplay ? replay.GetFrame(renderedFrames) :
             inputActions.Evaluate(input,
                 combatFeedback ? combatFeedback->GetGamepad() : nullptr, deltaTime);
+        if (!gameFlow ||
+            (gameFlow->GetPhase() != FlowPhase::Tutorial &&
+                !gameFlow->IsBattlePhase()) ||
+            gameFlow->GetScreenState().presentation != FlowPresentation::Normal)
+            gameInput.gamepadGameplayInput = false;
+        if (playTelemetry && gameFlow &&
+            gameFlow->GetPhase() == FlowPhase::Title) {
+            if (gameInput.toggleTelemetry.pressed) {
+                playTelemetry->SetEnabled(!playTelemetry->IsEnabled());
+                playDataReporter = std::make_unique<PlayDataReporter>(
+                    *playTelemetry, executableDirectory, encounterDirectory);
+            }
+            if (playTelemetry->NeedsNotice()) {
+                if (gameInput.confirm.pressed || gameInput.battleStart.pressed)
+                    playTelemetry->AcknowledgeNotice();
+                if (!playTelemetry->NeedsNotice() && playTelemetry->IsEnabled() &&
+                    playDataReporter && firstPersonGame)
+                    playDataReporter->Update(0, FlowPhase::Title,
+                        FlowPhase::Title, nullptr, nullptr, *firstPersonGame, {});
+                gameInput.confirm = {};
+                gameInput.battleStart = {};
+            }
+        }
         if (!battlePreview && !fullGame) {
             gameInput.dodge = {};
             gameInput.battleStart = {};
@@ -476,12 +538,23 @@ int Application::Run(const ApplicationOptions& options) {
                 (scriptedReplay ? 0.0f : input.GetMouseDeltaY()) + gameInput.lookY);
             const int simulationSteps = fixedStepClock.Advance(deltaTime);
             for (int step = 0; step < simulationSteps; ++step) {
+                ++playDataTick;
                 firstPersonView->AdvanceVisualTime(FixedStepClock::kStepSeconds);
                 damageVignetteRemaining = std::max(0.0f,
                     damageVignetteRemaining -
                         static_cast<float>(FixedStepClock::kStepSeconds));
                 const SimulationStepInput stepInput =
                     fixedStepInput.ConsumeStep(simulationSteps - step);
+                const FlowPhase phaseBeforeInput = gameFlow
+                    ? gameFlow->GetPhase() : FlowPhase::Title;
+                ScopeExit reportStep{[&] {
+                    if (playDataReporter && gameFlow && firstPersonGame)
+                        playDataReporter->Update(playDataTick,
+                            gameFlow->GetPhase(), phaseBeforeInput,
+                            tutorial ? &*tutorial : nullptr,
+                            combatSession ? &*combatSession : nullptr,
+                            *firstPersonGame, stepInput.game);
+                }};
                 if (gameFlow && (gameFlow->GetPhase() == FlowPhase::Tutorial ||
                         gameFlow->IsBattlePhase()) &&
                     gameFlow->GetScreenState().presentation == FlowPresentation::Normal) {
@@ -742,9 +815,11 @@ int Application::Run(const ApplicationOptions& options) {
                             } else {
                                 pendingTutorialPersonnelTicks = 0;
                                 combatFeedback->PlayTutorialVoice(cue.path);
-                                if (cue.type == TutorialVoiceCueType::Reminder)
+                                if (cue.type == TutorialVoiceCueType::Reminder) {
+                                    if (playDataReporter)
+                                        playDataReporter->Reminder(playDataTick);
                                     tutorialIntro.ShowPersonnelCue(tutorial->GetStep());
-                                else
+                                } else
                                     tutorialIntro.HidePersonnelCue();
                             }
                         }
@@ -1109,6 +1184,25 @@ int Application::Run(const ApplicationOptions& options) {
                 uiOutputWidth, uiOutputHeight,
                 tutorialEncounter ? &*tutorialEncounter : nullptr, radarMode,
                 gameFlow->GetPhase() == FlowPhase::Tutorial ? &tutorialIntro : nullptr);
+            if (playTelemetry && gameFlow->GetPhase() == FlowPhase::Title) {
+                uiDrawList.SetPlacement(UiPlacement::Safe);
+                uiDrawList.Text(playTelemetry->IsEnabled()
+                    ? "PLAY DATA: ON  F10 / VIEW: TOGGLE"
+                    : "PLAY DATA: OFF  F10 / VIEW: TOGGLE",
+                    875.0f, 22.0f, 0.85f);
+                if (playTelemetry->NeedsNotice()) {
+                    uiDrawList.Rectangle(210.0f, 247.0f, 860.0f, 213.0f,
+                        {0.015f, 0.025f, 0.045f, 0.70f});
+                    uiDrawList.Text("PLAY DATA SHARING", 250.0f, 267.0f, 1.35f);
+                    uiDrawList.Text("GAMEPLAY EVENTS USE A RANDOM INSTALL ID.",
+                        250.0f, 307.0f);
+                    uiDrawList.Text("NO NAMES, VOICE, SCREENSHOTS OR EXACT LOCATIONS.",
+                        250.0f, 337.0f);
+                    uiDrawList.Text("F10 / VIEW: ON OR OFF", 250.0f, 377.0f);
+                    uiDrawList.Text("ENTER / A: CONTINUE   DETAILS: ITCH.IO GAME PAGE",
+                        250.0f, 408.0f);
+                }
+            }
         } else if (options.presentationPreview) {
             FlowScreenState previewState{};
             previewState.phase = FlowPhase::Tutorial;
@@ -1227,6 +1321,7 @@ int Application::Run(const ApplicationOptions& options) {
     if (options.firstPersonPreview && !options.smokeTest) {
         SDL_SetWindowRelativeMouseMode(window, false);
     }
+    if (playDataReporter) playDataReporter->End(playDataTick);
     if (combatFeedback) {
         combatFeedback->Shutdown();
     }

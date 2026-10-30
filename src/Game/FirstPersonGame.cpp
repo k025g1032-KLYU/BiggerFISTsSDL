@@ -256,6 +256,16 @@ void FirstPersonGame::ResetCombatState() {
     events_ = {};
 }
 
+void FirstPersonGame::ApplyUnitCollisionPosition(const Vector3& position) {
+    const Vector3 old = player_.GetPosition();
+    player_.ApplyUnitCollisionPosition(position);
+    const Vector3 offset{player_.GetPosition().x - old.x, 0.0f,
+        player_.GetPosition().z - old.z};
+    camera_.TranslateAfterCollision(offset);
+    leftArm_.TranslateAttachedFist(offset);
+    rightArm_.TranslateAttachedFist(offset);
+}
+
 void FirstPersonGame::UpdateLookOnly(float mouseDeltaX, float mouseDeltaY) {
     events_ = {};
     camera_.UpdateLook(mouseDeltaX, mouseDeltaY);

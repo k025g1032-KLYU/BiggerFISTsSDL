@@ -87,6 +87,7 @@ public:
     float GetOfflineRemaining() const { return needleOfflineTimer_ > 0.0f
         ? needleOfflineTimer_ : ultimateOfflineTimer_; }
     const PlayerMovement& GetPlayer() const { return player_; }
+    void ApplyUnitCollisionPosition(const Vector3& position);
     const FirstPersonCamera& GetCamera() const { return camera_; }
     void BeginTutorialVisualCheck() { camera_.BeginTutorialVisualCheck(); }
     void BeginTutorialBaseBriefing() { camera_.BeginTutorialBaseBriefing(); }

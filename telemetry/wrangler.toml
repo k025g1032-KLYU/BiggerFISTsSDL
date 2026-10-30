@@ -1,0 +1,19 @@
+name = "biggerfists-play-data"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "biggerfists-play-data"
+database_id = "59dff682-bab6-4420-8947-e24040fd5cd7"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+
+[ratelimits.simple]
+limit = 30
+period = 60
+
+[triggers]
+crons = ["0 3 * * *"]

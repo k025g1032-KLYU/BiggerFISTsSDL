@@ -86,11 +86,16 @@ public:
     int GetHitPoints() const { return hitPoints_; }
     int GetMaximumHitPoints() const { return config_.coreHitPoints; }
     bool IsDefeated() const { return mode_ == BossMode::Defeated; }
+    bool IsChargeDashing() const {
+        return mode_ == BossMode::Charge &&
+            (chargePhase_ == ChargePhase::Charging || chargeDashingThisStep_);
+    }
     bool IsUltimateKnockedDown() const {
         return mode_ == BossMode::UltimateKnockdown ||
             mode_ == BossMode::UltimateRecovering;
     }
     float GetModeTime() const { return modeTime_; }
+    const char* GetSpreadTriggerName() const { return spreadTriggerName_; }
     bool IsRocketDodging() const { return rocketDodgeTimer_ > 0.0f; }
     bool DidBeginRocketDodgeThisStep() const { return beganRocketDodgeThisStep_; }
     bool DidBeginCrystalLaunchThisStep() const {
@@ -116,6 +121,7 @@ public:
     void SetBattlefieldMinimumZ(float minimumZ) {
         battlefieldMinimumZ_ = minimumZ;
     }
+    void ApplyUnitCollisionPosition(const Vector3& position);
 
 private:
     enum class ChargePhase { Preparing, Charging, Impact, WallImpact };
@@ -164,6 +170,7 @@ private:
     bool chargeTipHit_ = false;
     bool beganChargeThisStep_ = false;
     bool chargeBodyContact_ = false;
+    bool chargeDashingThisStep_ = false;
     std::uint64_t chargeTipAttackId_ = 0;
     std::uint64_t chargeBodyAttackId_ = 0;
     float modeTime_ = 0.0f;
@@ -261,6 +268,7 @@ private:
     float spreadCounterTime_ = 0.0f;
     Vector3 spreadCounterDirection_{};
     bool spreadPressureArmed_ = false;
+    const char* spreadTriggerName_ = "practice";
     float crystalSpikeTimer_ = 0.0f;
     float crystalCubeTimer_ = 0.0f;
     std::array<float, 2> chargedRocketAimTimers_{};

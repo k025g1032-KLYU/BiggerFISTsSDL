@@ -97,6 +97,10 @@ add_executable(BiggerFISTsSDL
     src/Platform/FixedStepClock.h
     src/Platform/CombatFeedback.cpp
     src/Platform/CombatFeedback.h
+    src/Platform/PlayTelemetry.cpp
+    src/Platform/PlayTelemetry.h
+    src/Platform/TelemetryHttp.cpp
+    src/Platform/TelemetryHttp.h
     src/Input/Input.cpp
     src/Input/Input.h
     src/Input/FixedStepInputBuffer.cpp
@@ -146,6 +150,8 @@ add_executable(BiggerFISTsSDL
     src/Rendering/CombatRadar.h
     src/Game/GameFlow.cpp
     src/Game/GameFlow.h
+    src/Game/PlayDataReporter.cpp
+    src/Game/PlayDataReporter.h
     src/Data/StoryConfig.cpp
     src/Data/StoryConfig.h
     src/Data/ObjLoader.cpp
@@ -174,7 +180,16 @@ add_executable(BiggerFISTsSDL
     ${SCENE_RENDERING_SOURCES}
 )
 target_include_directories(BiggerFISTsSDL PRIVATE src)
-target_link_libraries(BiggerFISTsSDL PRIVATE SDL3::SDL3-shared)
+target_link_libraries(BiggerFISTsSDL PRIVATE SDL3::SDL3-shared winhttp)
+execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}"
+    rev-parse --short=12 HEAD OUTPUT_VARIABLE BIGGERFISTS_BUILD_ID
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT BIGGERFISTS_BUILD_ID)
+    set(BIGGERFISTS_BUILD_ID "dev")
+endif()
+target_compile_definitions(BiggerFISTsSDL PRIVATE
+    BIGGERFISTS_BUILD_ID="${BIGGERFISTS_BUILD_ID}"
+    $<$<CONFIG:Release>:BIGGERFISTS_RELEASE_TELEMETRY>)
 
 add_custom_target(CombatSoundAssets
     COMMAND ${CMAKE_COMMAND} -E make_directory
@@ -511,6 +526,13 @@ target_include_directories(CombatSessionTests PRIVATE src)
 add_test(NAME CombatSessionTests COMMAND CombatSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/config")
 
+add_executable(UnitBodyCollisionTests EXCLUDE_FROM_ALL
+    tests/UnitBodyCollisionTests.cpp
+    src/Collision/Collision.cpp
+)
+target_include_directories(UnitBodyCollisionTests PRIVATE src)
+add_test(NAME UnitBodyCollisionTests COMMAND UnitBodyCollisionTests)
+
 add_executable(BattleReplayTests EXCLUDE_FROM_ALL
     tests/BattleReplayTests.cpp
     src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
@@ -590,6 +612,8 @@ add_test(NAME CockpitPresentationTests COMMAND CockpitPresentationTests)
 
 add_executable(FullGameIntegrationTests EXCLUDE_FROM_ALL
     tests/FullGameIntegrationTests.cpp
+    src/Game/PlayDataReporter.cpp
+    src/Platform/PlayTelemetry.cpp
     src/Game/GameFlow.cpp
     src/Data/StoryConfig.cpp
     src/Data/BattleCombatConfig.cpp
@@ -644,6 +668,13 @@ target_include_directories(FullGameUiTests PRIVATE src)
 target_link_libraries(FullGameUiTests PRIVATE SDL3::SDL3-shared)
 add_test(NAME FullGameUiTests COMMAND FullGameUiTests)
 
+add_executable(PlayTelemetryTests EXCLUDE_FROM_ALL
+    tests/PlayTelemetryTests.cpp src/Platform/PlayTelemetry.cpp
+    src/Platform/TelemetryHttp.cpp)
+target_include_directories(PlayTelemetryTests PRIVATE src)
+target_link_libraries(PlayTelemetryTests PRIVATE winhttp)
+add_test(NAME PlayTelemetryTests COMMAND PlayTelemetryTests)
+
 if(MSVC)
     target_compile_options(BiggerFISTsSDL PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(InputActionsTests PRIVATE /W4 /utf-8 /EHsc)
@@ -674,6 +705,7 @@ if(MSVC)
     target_compile_options(FullGameIntegrationTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(PresentationReplayTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(FullGameUiTests PRIVATE /W4 /utf-8 /EHsc)
+    target_compile_options(PlayTelemetryTests PRIVATE /W4 /utf-8 /EHsc)
 endif()
 
 add_custom_command(TARGET BiggerFISTsSDL POST_BUILD
@@ -717,12 +749,14 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/config/enemy-combat.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/projectile-combat.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/boss-combat.cfg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/unit-collision.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-combat.replay"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-full-game.replay"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-ui-flow.replay"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-boxer.replay"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-charge.replay"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-needle.replay"
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/telemetry.cfg"
 )
 
 file(GENERATE
@@ -757,6 +791,10 @@ file(GENERATE
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/gameplay.cfg"
     INPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/gameplay.cfg"
+)
+file(GENERATE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/telemetry.cfg"
+    INPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/telemetry.cfg"
 )
 
 file(GENERATE
@@ -832,6 +870,11 @@ file(GENERATE
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/boss-combat.cfg"
     INPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/boss-combat.cfg"
+)
+
+file(GENERATE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/unit-collision.cfg"
+    INPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/unit-collision.cfg"
 )
 
 file(GENERATE

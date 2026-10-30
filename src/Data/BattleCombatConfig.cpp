@@ -350,6 +350,19 @@ constexpr std::array<std::pair<std::string_view, int BossCombatConfig::*>, 5>
 bool LoadBattleCombatConfig(const std::filesystem::path& directory,
     BattleCombatConfig& config, std::string& error) {
     BattleCombatConfig parsed;
+    using CollisionConfig = BattleCombatConfig::UnitCollisionConfig;
+    constexpr std::array<std::pair<std::string_view, float CollisionConfig::*>, 9>
+        collisionFields{{
+            {"playerMass", &CollisionConfig::playerMass},
+            {"bossMass", &CollisionConfig::bossMass},
+            {"chargeUnitMass", &CollisionConfig::chargeUnitMass},
+            {"missileUnitMass", &CollisionConfig::missileUnitMass},
+            {"bomberMass", &CollisionConfig::bomberMass},
+            {"chargeUnitDashMass", &CollisionConfig::chargeUnitDashMass},
+            {"bossChargeMass", &CollisionConfig::bossChargeMass},
+            {"pushInertiaMaxSpeed", &CollisionConfig::pushInertiaMaxSpeed},
+            {"pushInertiaDuration", &CollisionConfig::pushInertiaDuration},
+        }};
     if (!LoadFields(directory / "enemy-combat.cfg", parsed.enemy,
             kEnemyFields, kEnemyIntegers, error) ||
         !LoadFields(directory / "projectile-combat.cfg", parsed.projectile,
@@ -357,7 +370,11 @@ bool LoadBattleCombatConfig(const std::filesystem::path& directory,
             std::array<std::pair<std::string_view, int ProjectileCombatConfig::*>, 0>{},
             error) ||
         !LoadFields(directory / "boss-combat.cfg", parsed.boss,
-            kBossFields, kBossIntegers, error)) {
+            kBossFields, kBossIntegers, error) ||
+        !LoadFields(directory / "unit-collision.cfg", parsed.unitCollision,
+            collisionFields,
+            std::array<std::pair<std::string_view, int CollisionConfig::*>, 0>{},
+            error)) {
         return false;
     }
     if (parsed.enemy.deploymentMaximumX <= parsed.enemy.deploymentMinimumX ||

@@ -2,16 +2,20 @@
 #include "Data/StoryConfig.h"
 #include "Game/FirstPersonGame.h"
 #include "Game/GameFlow.h"
+#include "Game/PlayDataReporter.h"
 #include "Gameplay/Combat/CombatSession.h"
 #include "Gameplay/Combat/EncounterConfig.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -142,6 +146,22 @@ int main(int argc, char** argv) {
     FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{});
     GameFlow flow(stories);
+    const auto telemetryDirectory = std::filesystem::current_path() / "build" /
+        ("full-game-telemetry-test-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(telemetryDirectory);
+    std::mutex telemetryMutex;
+    std::string sentEvents;
+    PlayTelemetry telemetry(telemetryDirectory, "integration-test",
+        [&](std::string_view batch) {
+            std::lock_guard lock(telemetryMutex);
+            sentEvents.append(batch);
+            return true;
+        });
+    telemetry.AcknowledgeNotice();
+    PlayDataReporter reporter(telemetry, configDirectory, configDirectory);
+    reporter.Update(0, FlowPhase::Title, FlowPhase::Title,
+        nullptr, nullptr, player, {});
     std::optional<CombatSession> battle;
     std::string selectedId;
     bool dodgeWasDown = false;
@@ -157,6 +177,8 @@ int main(int argc, char** argv) {
         GameInput input{};
         if (screen.phase == FlowPhase::Title && step == 0)
             input.confirm.pressed = true;
+        if (screen.phase == FlowPhase::Title && step == 0)
+            input.gamepadGameplayInput = true;
         if (screen.presentation == FlowPresentation::Story) {
             if (screen.phase == FlowPhase::Prologue) {
                 input.confirm.pressed = true;
@@ -222,6 +244,9 @@ int main(int argc, char** argv) {
                 battle->GetBoss()->DidBeginStrikeThisStep())
                 boxerWindupSteps = 0;
             if (!startingBattle) ++battleSteps;
+            if (flow.GetPhase() == FlowPhase::Day1 &&
+                (battleSteps == 30 || battleSteps == 31))
+                input.gamepadGameplayInput = true;
             if (battle->GetPhase() == BattlePhase::GameOver) {
                 std::printf("FAIL: GameOver in phase %d at step %d battleStep %d HP %d base %d attacks %d\n",
                     index, step, battleSteps,
@@ -231,6 +256,8 @@ int main(int argc, char** argv) {
             }
             if (battle->GetPhase() == BattlePhase::Clear) cleared[index] = true;
         }
+        reporter.Update(static_cast<std::uint64_t>(step + 1), flow.GetPhase(),
+            screen.phase, nullptr, battle ? &*battle : nullptr, player, input);
         if (step > 0 && screen.phase == FlowPhase::Ending &&
             flow.GetPhase() == FlowPhase::Title) {
             returnedTitle = true;
@@ -244,6 +271,31 @@ int main(int argc, char** argv) {
             sawStory0, sawEnding, returnedTitle, cleared[0], cleared[1],
             cleared[2], attacks[0], attacks[1], attacks[2]);
         return 1;
+    }
+    reporter.End(60000);
+    telemetry.RequestFlush();
+    for (int index = 0; index < 200; ++index) {
+        {
+            std::lock_guard lock(telemetryMutex);
+            if (sentEvents.find("\"phase\":\"Ending\"") != std::string::npos &&
+                sentEvents.find("\"type\":\"battle_end\"") != std::string::npos &&
+                sentEvents.find("\"type\":\"session_end\"") != std::string::npos)
+                break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    {
+        std::lock_guard lock(telemetryMutex);
+        if (sentEvents.find("\"phase\":\"Ending\"") == std::string::npos ||
+            sentEvents.find("\"type\":\"battle_end\"") == std::string::npos ||
+            sentEvents.find("\"type\":\"session_end\"") == std::string::npos)
+            return 2;
+        const std::string gamepadEvent = "\"type\":\"gamepad_used\"";
+        const auto firstGamepad = sentEvents.find(gamepadEvent);
+        if (firstGamepad == std::string::npos ||
+            sentEvents.find(gamepadEvent, firstGamepad + gamepadEvent.size()) !=
+                std::string::npos)
+            return 3;
     }
     std::printf("PASS: Title to Ending to Title with input-driven Day1, Day2 and Boss clears\n");
     return 0;

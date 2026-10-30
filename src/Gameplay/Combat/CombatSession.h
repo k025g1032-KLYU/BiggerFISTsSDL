@@ -15,6 +15,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -63,6 +64,7 @@ struct BattleEnemy {
     Vector3 chargeTarget{};
     float chargeTimer = 0.0f;
     bool chargeDamageActiveThisStep = false;
+    bool chargeDashingThisStep = false;
     bool chargeReachedObstacle = false;
     bool chargePassedTarget = false;
     float chargeBrakingSpeed = 0.0f;
@@ -179,6 +181,12 @@ public:
     const std::vector<BattleVisualEvent>& GetVisualEvents() const {
         return visualEvents_;
     }
+    const std::vector<BossAttackEvent>& GetActiveBossAttacks() const {
+        return activeBossAttacks_;
+    }
+    const std::vector<BossAttackEvent>& GetBossAttackContacts() const {
+        return bossAttackContacts_;
+    }
     bool HasActiveExplosionEffects() const {
         return explosionRemaining_ > 0.0f;
     }
@@ -204,6 +212,7 @@ private:
     void UpdateProjectiles(float seconds);
     void ResolveProjectileImpacts();
     void ResolveChargeImpacts();
+    void ResolveUnitBodies(float seconds);
     void UpdateDefenseBarrier(float seconds);
     void UpdateDefenseShockwave(float seconds);
     void BreakDefenseGenerator();
@@ -246,10 +255,16 @@ private:
     std::unordered_set<std::string> shockwaveTargets_;
     std::unordered_set<std::string> ultimateHitIds_;
     std::unordered_set<std::uint64_t> bossAttackHits_;
+    struct ContactInertia {
+        Vector3 velocity{};
+        float remaining = 0.0f;
+    };
+    std::unordered_map<std::string, ContactInertia> contactInertia_;
     std::vector<BattleFeedbackEvent> feedbackEvents_;
     std::vector<BattleVisualEvent> visualEvents_;
     float explosionRemaining_ = 0.0f;
     std::vector<BossAttackEvent> activeBossAttacks_;
+    std::vector<BossAttackEvent> bossAttackContacts_;
     PracticeCommand practicePattern_ = PracticeCommand::None;
     PracticeCommand enemyPattern_ = PracticeCommand::None;
     PracticeCommand projectilePattern_ = PracticeCommand::None;

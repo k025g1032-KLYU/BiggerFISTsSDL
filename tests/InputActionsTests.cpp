@@ -151,6 +151,11 @@ int main(int, char**) {
     success &= Expect(defaults.Evaluate(input).toggleCombatData.pressed,
         "F3 must map to the shared combat data command");
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_F3));
+    input.BeginFrame();
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_F10));
+    success &= Expect(defaults.Evaluate(input).toggleTelemetry.pressed,
+        "F10 must toggle play data collection on Title");
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_F10));
     success &= Expect(checkPracticeKey(SDL_SCANCODE_F5, PracticeCommand::FullStartup) &&
         checkPracticeKey(SDL_SCANCODE_F6, PracticeCommand::QuickStartup) &&
         checkPracticeKey(SDL_SCANCODE_F7, PracticeCommand::BossStartup) &&
@@ -297,12 +302,28 @@ int main(int, char**) {
         };
         setAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
         state = defaults.Evaluate(input, gamepad);
-        success &= Expect(!state.leftPunchKeyDown,
-            "A released virtual trigger must stay below the threshold");
+        success &= Expect(!state.leftPunchKeyDown &&
+            !state.gamepadGameplayInput,
+            "An idle connected gamepad is not gameplay input");
+        setButton(SDL_GAMEPAD_BUTTON_BACK, true);
+        setButton(SDL_GAMEPAD_BUTTON_START, true);
+        state = defaults.Evaluate(input, gamepad);
+        success &= Expect(!state.gamepadGameplayInput,
+            "View and Start alone are not gameplay input");
+        setButton(SDL_GAMEPAD_BUTTON_BACK, false);
+        setButton(SDL_GAMEPAD_BUTTON_START, false);
+        setAxis(SDL_GAMEPAD_AXIS_LEFTX, 5000);
+        success &= Expect(!defaults.Evaluate(input, gamepad).gamepadGameplayInput,
+            "Stick movement within the dead zone is not gameplay input");
+        setAxis(SDL_GAMEPAD_AXIS_LEFTX, 10000);
+        success &= Expect(defaults.Evaluate(input, gamepad).gamepadGameplayInput,
+            "Stick movement outside the dead zone is gameplay input");
+        setAxis(SDL_GAMEPAD_AXIS_LEFTX, 0);
         setAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MAX);
         setAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX);
         state = defaults.Evaluate(input, gamepad);
-        success &= Expect(state.leftPunchKeyDown && state.rightPunchKeyDown,
+        success &= Expect(state.leftPunchKeyDown && state.rightPunchKeyDown &&
+            state.gamepadGameplayInput,
             "Both triggers above threshold must charge independently");
         setButton(SDL_GAMEPAD_BUTTON_BACK, true);
         setButton(SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
@@ -313,6 +334,7 @@ int main(int, char**) {
         setButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
         state = defaults.Evaluate(input, gamepad);
         success &= Expect(state.toggleCombatData.pressed &&
+            state.toggleTelemetry.pressed &&
             state.cycleRadarMode.pressed &&
             state.switchView.pressed && state.battleStart.pressed &&
             state.skip.pressed && state.confirm.pressed &&
@@ -322,13 +344,14 @@ int main(int, char**) {
             "View, R3, Start, A and both shoulders keep distinct mappings");
         state = defaults.Evaluate(input, gamepad);
         success &= Expect(!state.toggleCombatData.pressed &&
+            !state.toggleTelemetry.pressed &&
             !state.cycleRadarMode.pressed &&
             !state.switchView.pressed && !state.battleStart.pressed,
             "Held gamepad buttons must not repeat press edges");
         input.ProcessEvent(focusLost);
         state = defaults.Evaluate(input, gamepad);
         success &= Expect(!state.toggleCombatData.pressed &&
-            !state.leftPunchKeyDown,
+            !state.leftPunchKeyDown && !state.gamepadGameplayInput,
             "Losing focus must clear gamepad actions");
         input.ProcessEvent(focusGained);
         setButton(SDL_GAMEPAD_BUTTON_BACK, false);

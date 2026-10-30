@@ -53,6 +53,7 @@ public:
     void BeginUltimateReturn(const Vector3& splitPosition,
         const Vector3& flightDirection, float bodyYaw);
     void SetDefenseBarrierActive(bool active);
+    void TranslateAttachedFist(const Vector3& offset);
 
     PunchArmState GetState() const { return state_; }
     PunchArmAttackType GetAttackType() const { return attackType_; }

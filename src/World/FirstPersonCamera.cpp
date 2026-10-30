@@ -165,6 +165,13 @@ void FirstPersonCamera::AddShake(float strength, float duration) {
     shakeTimer_ = std::max(shakeTimer_, duration);
 }
 
+void FirstPersonCamera::TranslateAfterCollision(const Vector3& offset) {
+    position_.x += offset.x;
+    position_.z += offset.z;
+    followedAnchor_.x += offset.x;
+    followedAnchor_.z += offset.z;
+}
+
 Vector3 FirstPersonCamera::GetTarget() const {
     const float effectivePitch = pitch_ + stepPitchOffset_;
     const float cosine = std::cos(effectivePitch);

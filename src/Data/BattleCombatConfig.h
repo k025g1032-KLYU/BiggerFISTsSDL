@@ -247,6 +247,17 @@ struct BattleCombatConfig {
     EnemyCombatConfig enemy;
     ProjectileCombatConfig projectile;
     BossCombatConfig boss;
+    struct UnitCollisionConfig {
+        float playerMass = 6.0f;
+        float bossMass = 4.0f;
+        float chargeUnitMass = 2.5f;
+        float missileUnitMass = 1.0f;
+        float bomberMass = 1.0f;
+        float chargeUnitDashMass = 9.0f;
+        float bossChargeMass = 10.0f;
+        float pushInertiaMaxSpeed = 2.5f;
+        float pushInertiaDuration = 0.18f;
+    } unitCollision;
 };
 
 bool LoadBattleCombatConfig(const std::filesystem::path& directory,

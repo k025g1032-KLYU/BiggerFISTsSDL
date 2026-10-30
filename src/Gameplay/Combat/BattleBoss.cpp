@@ -180,6 +180,7 @@ void BattleBoss::Reset(const Vector3& position) {
     spreadCounterTime_ = 0.0f;
     spreadCounterDirection_ = {};
     spreadPressureArmed_ = false;
+    spreadTriggerName_ = "practice";
     crystalSpikeTimer_ = config_.crystalSpikeInitialDelay;
     crystalCubeTimer_ = config_.crystalCubeInitialDelay;
     chargedRocketAimTimers_.fill(0.0f);
@@ -191,6 +192,7 @@ void BattleBoss::Reset(const Vector3& position) {
     beganRocketDodgeThisStep_ = false;
     beganCrystalLaunchThisStep_ = false;
     beganChargeThisStep_ = false;
+    chargeDashingThisStep_ = false;
     beganStrikeThisStep_ = false;
     lastPlayerPosition_ = position;
     defeatVelocity_ = {};
@@ -704,6 +706,8 @@ bool BattleBoss::BeginSpreadCounter(const Vector3& playerPosition) {
         spreadCounterDirection_ = {-dz / distance * idleStrafeSide_,
             0.0f, dx / distance * idleStrafeSide_};
     }
+    spreadTriggerName_ = spreadHitPressureCount_ >=
+        config_.spreadHitPressureCount ? "hit_pressure" : "proximity";
     spreadPressureTimer_ = 0.0f;
     spreadHitPressureTimer_ = 0.0f;
     spreadHitPressureCount_ = 0;
@@ -1336,6 +1340,7 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
     beganRocketDodgeThisStep_ = false;
     beganCrystalLaunchThisStep_ = false;
     beganChargeThisStep_ = false;
+    chargeDashingThisStep_ = false;
     beganStrikeThisStep_ = false;
     emittedDefeatSmallExplosionThisStep_ = false;
     if (!std::isfinite(seconds) || seconds < 0.0f ||
@@ -1565,6 +1570,7 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                 chargeBodyAttackId_ = nextAttackId_++;
             }
         } else if (chargePhase_ == ChargePhase::Charging) {
+            chargeDashingThisStep_ = true;
             if (MoveWithinBattlefield(chargeDirection_,
                     config_.chargeSpeed * seconds)) {
                 chargePhase_ = ChargePhase::WallImpact;
@@ -2137,6 +2143,24 @@ bool BattleBoss::MoveWithinBattlefield(const Vector3& direction,
     position_.x = start.x + moveX * entry;
     position_.z = start.z + moveZ * entry;
     return true;
+}
+
+void BattleBoss::ApplyUnitCollisionPosition(const Vector3& position) {
+    const Vector3 old = position_;
+    position_.x = position.x;
+    position_.z = position.z;
+    const Vector3 offset{position_.x - old.x, 0.0f,
+        position_.z - old.z};
+    TranslateNeedleVisual(offset);
+    if (mode_ == BossMode::Boxer && boxerNeedleIndex_ >= 0) {
+        const auto translate = [&offset](Vector3& point) {
+            point.x += offset.x;
+            point.z += offset.z;
+        };
+        translate(boxerVisualStart_);
+        translate(boxerVisualPullback_);
+        translate(boxerVisualTarget_);
+    }
 }
 
 void BattleBoss::UpdateDefeat(float seconds) {

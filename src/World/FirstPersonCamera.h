@@ -19,6 +19,7 @@ public:
     void AddShake(float strength, float duration);
     void Follow(const Vector3& cameraAnchor, double deltaSeconds,
         float movementSpeed = 0.0f);
+    void TranslateAfterCollision(const Vector3& offset);
 
     const Vector3& GetPosition() const { return position_; }
     const Vector3& GetPreviousPosition() const { return previousPosition_; }

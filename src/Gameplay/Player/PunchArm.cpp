@@ -1,5 +1,11 @@
 #include "Gameplay/Player/PunchArm.h"
 
+void PunchArm::TranslateAttachedFist(const Vector3& offset) {
+    if (IsFistAway()) return;
+    fistPosition_.x += offset.x;
+    fistPosition_.z += offset.z;
+}
+
 #include "Gameplay/Player/FirstPersonTuning.h"
 #include "Gameplay/SimulationTiming.h"
 #include "World/DefenseLayout.h"

@@ -26,6 +26,128 @@ struct Snapshot {
     int wave = 0;
 };
 
+struct BodyCollisionSnapshot {
+    Vector3 player{};
+    Vector3 enemy{};
+    bool approached = false;
+    bool separated = true;
+};
+
+BodyCollisionSnapshot SimulateBodyCollision(int renderedFps,
+    BattleCombatConfig combat) {
+    combat.enemy.missileInitialFireDelay = 1000.0f;
+    combat.enemy.missileFireCooldown = 1000.0f;
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 34.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Practice, player, {}, combat);
+    FixedStepClock clock;
+    BodyCollisionSnapshot result;
+    bool spawned = false;
+    for (int frame = 0; frame < renderedFps * 18; ++frame) {
+        const int steps = clock.Advance(1.0 / renderedFps);
+        for (int step = 0; step < steps; ++step) {
+            GameInput input{};
+            if (!spawned) {
+                input.practiceCommand = PracticeCommand::MissileUnit;
+                spawned = true;
+            }
+            if (!session.GetEnemies().empty()) {
+                const Vector3& enemy = session.GetEnemies().front().position;
+                const Vector3& current = player.GetPlayer().GetPosition();
+                input.moveX = std::clamp((enemy.x - current.x) * 2.0f,
+                    -1.0f, 1.0f);
+                input.moveY = -std::clamp((enemy.z - current.z) * 2.0f,
+                    -1.0f, 1.0f);
+            }
+            session.Update(kStep, input, 0.0f, 0.0f);
+            if (session.GetEnemies().empty()) continue;
+            const BattleEnemy& enemy = session.GetEnemies().front();
+            Vector3 center = player.GetPlayer().GetPosition();
+            center.y += FirstPersonTuning::kPlayerColliderCenterHeight;
+            const float dx = center.x - enemy.position.x;
+            const float dy = center.y - enemy.position.y;
+            const float dz = center.z - enemy.position.z;
+            const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const float sum = FirstPersonTuning::kPlayerColliderRadius +
+                combat.enemy.radius;
+            result.separated &= distance + 0.02f >= sum;
+            result.approached |= distance < sum + 0.35f;
+            result.player = player.GetPlayer().GetPosition();
+            result.enemy = enemy.position;
+        }
+    }
+    return result;
+}
+
+bool CheckSpawnRetry(BattleCombatConfig combat) {
+    combat.enemy.deploymentMinimumX = -0.1f;
+    combat.enemy.deploymentMaximumX = 0.1f;
+    combat.enemy.deploymentMinimumZ = 30.0f;
+    combat.enemy.deploymentMaximumZ = 30.1f;
+    combat.enemy.dropInitialSpeed = 0.001f;
+    combat.enemy.dropAcceleration = 0.001f;
+    combat.enemy.dropMaximumSpeed = 0.001f;
+    combat.enemy.missileInitialFireDelay = 1000.0f;
+    BattleWave wave;
+    wave.id = "spawn-retry";
+    wave.maximumActive = 2;
+    wave.maximumActiveByType = {2, 0, 0};
+    wave.initialSpawnInterval = kStep;
+    wave.spawns = {{BattleEnemyType::MissileUnit, 2, 2, 2}};
+    EncounterConfig encounter{{wave}};
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Day1, player,
+        encounter, combat);
+    session.Start(true);
+    for (int tick = 0; tick < 15; ++tick)
+        session.Update(kStep, {}, 0.0f, 0.0f);
+    if (session.GetEnemies().size() != 1 ||
+        session.GetDirector().GetSpawnedCount(BattleEnemyType::MissileUnit) != 1)
+        return false;
+    const std::string id = session.GetEnemies().front().id;
+    if (!session.ApplyTargetDamage(id, 1)) return false;
+    session.Update(kStep, {}, 0.0f, 0.0f);
+    return session.GetDirector().GetSpawnedCount(
+        BattleEnemyType::MissileUnit) == 2;
+}
+
+bool CheckBossBodyAndTarget(BattleCombatConfig combat) {
+    combat.boss.idleDecisionInterval = 1000.0f;
+    combat.boss.crystalSpikeInitialDelay = 1000.0f;
+    combat.boss.crystalCubeInitialDelay = 1000.0f;
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 34.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Practice, player, {}, combat);
+    bool approached = false;
+    for (int tick = 0; tick < 240; ++tick) {
+        GameInput input{};
+        if (tick == 0) input.practiceCommand = PracticeCommand::BossSpawn;
+        session.Update(kStep, input, 0.0f, 0.0f);
+        const BattleBoss* boss = session.GetBoss();
+        if (!boss) return false;
+        Vector3 center = player.GetPlayer().GetPosition();
+        center.y += FirstPersonTuning::kPlayerColliderCenterHeight;
+        const Vector3& position = boss->GetPosition();
+        const float distance = std::sqrt(
+            (center.x - position.x) * (center.x - position.x) +
+            (center.y - position.y) * (center.y - position.y) +
+            (center.z - position.z) * (center.z - position.z));
+        const float combined = FirstPersonTuning::kPlayerColliderRadius +
+            combat.boss.coreRadius;
+        if (distance + 0.02f < combined) return false;
+        approached |= distance < combined + 0.35f;
+        const auto target = std::find_if(player.GetTargets().begin(),
+            player.GetTargets().end(), [](const FirstPersonTarget& value) {
+                return value.id == "target_boss_core";
+            });
+        if (target == player.GetTargets().end() ||
+            std::abs(target->position.x - position.x) > 0.001f ||
+            std::abs(target->position.z - position.z) > 0.001f) return false;
+    }
+    return approached;
+}
+
 struct CrystalSnapshot {
     bool hasSpike = false;
     bool hasCube = false;
@@ -175,6 +297,35 @@ int main(int argc, char** argv) {
         combat.enemy.day2GeneratorHitPoints != 14 ||
         combat.enemy.baseHitPoints != 1) {
         std::puts("FAIL: shipping Base durability must total 15 HP in every mode");
+        return 1;
+    }
+    if (!CheckSpawnRetry(combat)) {
+        std::puts("FAIL: blocked spawn must retry when space opens");
+        return 1;
+    }
+    if (!CheckBossBodyAndTarget(combat)) {
+        std::puts("FAIL: Boss core must block player and keep target aligned");
+        return 1;
+    }
+    const auto collision30 = SimulateBodyCollision(30, combat);
+    const auto collision60 = SimulateBodyCollision(60, combat);
+    const auto collision120 = SimulateBodyCollision(120, combat);
+    if (!collision30.approached || !collision30.separated ||
+        !collision60.approached || !collision60.separated ||
+        !collision120.approached || !collision120.separated ||
+        std::abs(collision30.player.x - collision60.player.x) > 0.001f ||
+        std::abs(collision120.player.z - collision60.player.z) > 0.001f ||
+        std::abs(collision30.enemy.x - collision60.enemy.x) > 0.001f) {
+        std::printf("FAIL: input-driven unit collision or fixed-step consistency "
+            "30[%d,%d %.3f %.3f %.3f] "
+            "60[%d,%d %.3f %.3f %.3f] "
+            "120[%d,%d %.3f %.3f %.3f]\n",
+            collision30.approached, collision30.separated,
+            collision30.player.x, collision30.player.z, collision30.enemy.x,
+            collision60.approached, collision60.separated,
+            collision60.player.x, collision60.player.z, collision60.enemy.x,
+            collision120.approached, collision120.separated,
+            collision120.player.x, collision120.player.z, collision120.enemy.x);
         return 1;
     }
     const auto bam = FindBattleProjectileDefinition(

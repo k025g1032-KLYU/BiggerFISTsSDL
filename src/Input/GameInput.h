@@ -30,6 +30,7 @@ struct GameInput {
     ActionState toggleThirdPerson{};
     ActionState cycleCockpitModel{};
     ActionState toggleCombatData{};
+    ActionState toggleTelemetry{};
     ActionState cycleRadarMode{};
     ActionState dodge{};
     ActionState testProjectileHit{};
@@ -42,6 +43,7 @@ struct GameInput {
     bool rightMouseDown = false;
     bool leftGamepadRocketDown = false;
     bool rightGamepadRocketDown = false;
+    bool gamepadGameplayInput = false;
     bool shiftDown = false;
     bool allowRocketCharge = true;
     float lookX = 0.0f;

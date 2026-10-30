@@ -42,6 +42,27 @@ void PlayerMovement::Reset(const Vector3& position) {
     dodgeCooldownRemaining_ = 0.0f;
 }
 
+void PlayerMovement::ApplyUnitCollisionPosition(const Vector3& position) {
+    const Vector3 correction{position.x - position_.x, 0.0f,
+        position.z - position_.z};
+    position_.x = std::clamp(position.x,
+        FirstPersonTuning::kBattlefieldMinimumX + FirstPersonTuning::kPlayerColliderRadius,
+        FirstPersonTuning::kBattlefieldMaximumX - FirstPersonTuning::kPlayerColliderRadius);
+    position_.z = std::clamp(position.z,
+        battlefieldMinimumZ_ + FirstPersonTuning::kPlayerColliderRadius,
+        FirstPersonTuning::kBattlefieldMaximumZ - FirstPersonTuning::kPlayerColliderRadius);
+    if (researchInstituteCollisionEnabled_) ResolveResearchInstituteCollision();
+    const float correctionLength = std::hypot(correction.x, correction.z);
+    if (correctionLength > 0.00001f) {
+        const float inward = (velocity_.x * correction.x +
+            velocity_.z * correction.z) / correctionLength;
+        if (inward < 0.0f) {
+            velocity_.x -= inward * correction.x / correctionLength;
+            velocity_.z -= inward * correction.z / correctionLength;
+        }
+    }
+}
+
 bool PlayerMovement::TryStartDodge(float moveRight, float moveForward) {
     if (impactState_ != PlayerImpactState::None ||
         dodgeState_ != PlayerDodgeState::Ready || dodgeCooldownRemaining_ > 0.0f ||

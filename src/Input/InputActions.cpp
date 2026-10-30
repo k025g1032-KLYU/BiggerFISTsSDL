@@ -47,6 +47,7 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     result.skip = {input.IsKeyDown(SDL_SCANCODE_K), input.IsKeyPressed(SDL_SCANCODE_K),
         input.IsKeyReleased(SDL_SCANCODE_K)};
     result.skipPhase.pressed = input.IsKeyPressed(SDL_SCANCODE_F4);
+    result.toggleTelemetry.pressed = input.IsKeyPressed(SDL_SCANCODE_F10);
     result.switchView.pressed = input.IsKeyPressed(SDL_SCANCODE_V);
     result.dodge = {input.IsKeyDown(SDL_SCANCODE_SPACE),
         input.IsKeyPressed(SDL_SCANCODE_SPACE),
@@ -145,18 +146,26 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     const ActionState back = button(SDL_GAMEPAD_BUTTON_BACK);
     const ActionState leftShoulder = button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
     const ActionState rightShoulder = button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-    result.moveX = std::clamp(result.moveX + axis(SDL_GAMEPAD_AXIS_LEFTX), -1.0f, 1.0f);
-    result.moveY = std::clamp(result.moveY + axis(SDL_GAMEPAD_AXIS_LEFTY), -1.0f, 1.0f);
+    const float leftX = axis(SDL_GAMEPAD_AXIS_LEFTX);
+    const float leftY = axis(SDL_GAMEPAD_AXIS_LEFTY);
+    const float rightX = axis(SDL_GAMEPAD_AXIS_RIGHTX);
+    const float rightY = axis(SDL_GAMEPAD_AXIS_RIGHTY);
+    result.moveX = std::clamp(result.moveX + leftX, -1.0f, 1.0f);
+    result.moveY = std::clamp(result.moveY + leftY, -1.0f, 1.0f);
     constexpr float lookRadiansPerSecond = 2.2f;
     constexpr float mouseSensitivity = 0.0025f;
-    result.lookX = axis(SDL_GAMEPAD_AXIS_RIGHTX) * lookRadiansPerSecond *
+    result.lookX = rightX * lookRadiansPerSecond *
         static_cast<float>(deltaSeconds) / mouseSensitivity;
-    result.lookY = axis(SDL_GAMEPAD_AXIS_RIGHTY) * lookRadiansPerSecond *
+    result.lookY = rightY * lookRadiansPerSecond *
         static_cast<float>(deltaSeconds) / mouseSensitivity;
     const bool leftTrigger = IsGamepadTriggerPressed(
         SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
     const bool rightTrigger = IsGamepadTriggerPressed(
         SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    result.gamepadGameplayInput = leftX != 0.0f || leftY != 0.0f ||
+        rightX != 0.0f || rightY != 0.0f || leftTrigger || rightTrigger ||
+        leftShoulder.down || rightShoulder.down || south.down ||
+        leftStick.pressed || rightStick.pressed;
     result.leftPunchKeyDown |= leftTrigger;
     result.rightPunchKeyDown |= rightTrigger;
     result.leftGamepadRocketDown = leftShoulder.down;
@@ -171,6 +180,7 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     result.skip.down |= start.down;
     result.switchView.pressed |= rightStick.pressed;
     result.toggleCombatData.pressed |= back.pressed;
+    result.toggleTelemetry.pressed |= back.pressed;
     result.cycleRadarMode.pressed |= leftStick.pressed;
     result.cycleRadarMode.down |= leftStick.down;
     previousLeftTrigger_ = leftTrigger;

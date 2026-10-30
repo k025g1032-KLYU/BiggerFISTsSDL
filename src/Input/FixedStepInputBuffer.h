@@ -29,6 +29,7 @@ private:
     bool cycleCockpitModelPressed_ = false;
     bool toggleCombatDataPressed_ = false;
     bool cycleRadarModePressed_ = false;
+    bool gamepadGameplayInput_ = false;
     bool dodgePressed_ = false;
     bool projectileHitPressed_ = false;
     bool chargeHitPressed_ = false;

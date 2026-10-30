@@ -12,6 +12,7 @@ public:
 
     void Reset(const Vector3& position);
     void Update(double deltaSeconds, float moveRight, float moveForward, float cameraYaw);
+    void ApplyUnitCollisionPosition(const Vector3& position);
     void StartChargeImpact(const Vector3& direction, bool wasShielded);
     void StartBurstImpact(const Vector3& direction);
     void StartBossBodyPush(const Vector3& direction);
