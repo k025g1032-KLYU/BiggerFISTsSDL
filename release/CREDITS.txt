@@ -1,0 +1,38 @@
+BiggerFISTs beta asset credits
+==============================
+
+Game design, programming, models, textures, UI, story art, and Japanese
+personnel voice: BiggerFISTs developer.
+
+Music used under the Pixabay Content License:
+- Video Game Boss Fiight by IHateTuesdays
+  https://pixabay.com/music/upbeat-video-game-boss-fiight-259885/
+- Hotel Elevator Music by ikoliks_aj
+  https://pixabay.com/music/elevator-music-hotel-elevator-music-332339/
+- Energetic Happy & Upbeat Rock Music by RocknStock
+  https://pixabay.com/music/rock-energetic-happy-amp-upbeat-rock-music-116998/
+- Dark Epic by Kulakovka
+  https://pixabay.com/music/main-title-dark-epic-274990/
+- Win in the Video Game by CCP-hater
+  https://pixabay.com/music/video-games-win-in-the-video-game-191820/
+
+Some game effects use Sound Effect Lab material:
+https://soundeffect-lab.info/agreement/
+https://soundeffect-lab.info/faq/
+
+Additional effects:
+- Object Falling by Universfield, under the Pixabay Content License
+  https://pixabay.com/sound-effects/film-special-effects-object-falling-143024/
+- Whoosh #1 by Kinoton, CC0
+  https://freesound.org/people/Kinoton/sounds/427823/
+- Sci-fi riser synth whoosh by feastingfrog, CC0
+  https://freesound.org/people/feastingfrog/sounds/760190/
+
+Pixabay Content License summary:
+https://pixabay.com/service/license-summary/
+
+The system explanation voice was generated with AI. Other sound effects may
+include AI-assisted work. This package is a review candidate; the source and
+license for the radio beep and the AI voice plan still require confirmation.
+
+SDL3 license: licenses/SDL3-LICENSE.txt

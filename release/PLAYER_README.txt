@@ -50,3 +50,5 @@ Feedback
 Please report bugs and unclear controls on the BiggerFISTs itch.io page.
 Include the game version, Windows version, graphics device, and steps to
 reproduce when possible. Do not attach personal data or private files.
+
+Asset credits and source links are in CREDITS.txt.

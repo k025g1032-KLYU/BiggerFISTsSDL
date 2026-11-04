@@ -7,9 +7,9 @@
 - `BattleReplayTests` was missing `TutorialSession.cpp` in its CMake source list; the release preparation fixes that link error.
 - Release CTest: **30/30 passed**. Debug CTest: **30/30 passed**.
 - Telemetry Worker unit tests: **4/4 passed**. No new Worker deployment was made.
-- ZIP contains one game EXE, `SDL3.dll`, four DXIL shaders, runtime configuration, referenced OBJ/MTL/textures, UI/story PNGs, 44 WAV files, the itch app manifest, player README, and SDL license. It contains no test EXEs, editor, replay scripts, `.blend`, `.aseprite`, `.mdp`, or `.pdb` files.
+- ZIP contains one game EXE, `SDL3.dll`, four DXIL shaders, runtime configuration, referenced OBJ/MTL/textures, UI/story PNGs, 44 WAV files, the itch app manifest, player README, asset credits, and SDL license. It contains no test EXEs, editor, replay scripts, `.blend`, `.aseprite`, `.mdp`, or `.pdb` files.
 - The clean extracted ZIP launched and rendered the Title screen at 1280x720. A separate extracted copy with `display.cfg` set to 1600x900 also rendered the Title screen.
-- SHA-256 verification of the 189 packaged payload files found no missing or modified files; the ZIP itself must be rehashed after the final packaging run.
+- SHA-256 verification of the packaged payload files found no missing or modified files; the ZIP itself must be rehashed after the final packaging run.
 
 ## Game checks
 
@@ -20,8 +20,8 @@
 
 ## Before making the itch.io page Public
 
-1. Find the original source page and license for each of the five BGM tracks and `radio_beep.wav`, or replace any file whose rights cannot be confirmed. A free download alone does not establish redistribution rights. Fill in the creator names and attribution in `ITCH_PAGE.md`.
-2. Confirm the AI system-voice tool permits this public use and select the corresponding AI disclosure on itch.io.
+1. All five BGM sources and seven packaged third-party combat effects have been identified by exact decoded-audio comparison and credited in `ITCH_PAGE.md`. Find the source/license of `radio_beep.wav` or replace it with a newly made effect. Check whether the unmatched combat sounds contain edited third-party samples; exact matching cannot find edits. Keep a copy of each source page and license.
+2. Browser history suggests ElevenLabs was used for AI system voices. Confirm the exact tool and the account tier at the time the shipped lines were generated. Its free tier is non-commercial, so a commercial beta needs output generated under a suitable paid license or replacement voice. Select the corresponding AI disclosure on itch.io.
 3. Have a person play the exact extracted ZIP from Title to Ending without development skips, listening to BGM, voices, and effects. Record any blocking issue before upload.
 4. Test the ZIP on a Windows PC without Visual Studio. Verify the Visual C++ Runtime path, keyboard/mouse, gamepad connection and rumble if a gamepad is available.
 5. Publish only after the page, screenshots, privacy text, credits, and downloadable build all match the same candidate.

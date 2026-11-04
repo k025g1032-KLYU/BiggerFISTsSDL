@@ -8,26 +8,51 @@ be established from the repository; it is not a license grant.
 | --- | --- | --- |
 | Models and textures | The developer previously stated the models and skydome material were self-made. `BaseShield` and the updated background are tracked in this SDL project. | Confirm authorship and any external texture sources. |
 | Story and UI images | Copied from the original game into this project. The developer reports the non-BGM/non-beep assets are self-made. | Record author credit and check any embedded font or external image sources. |
-| Five BGM WAVs | The developer reports these came from free online assets. File metadata contains only an FFmpeg encoder tag; the repository has no source URLs or license texts. | **Unverified:** find each download page and confirm redistribution, modification, and attribution terms. |
-| Combat WAVs | The developer reports these were self-made. | Record author credit. |
+| Five BGM WAVs | Browser download history identifies five Pixabay MP3 filenames. All five surviving MP3s decode to exactly the same PCM SHA-256 as the packaged WAVs. | Source pages identified and credited. Preserve source URLs and the Pixabay Content License with the release. |
+| Combat WAVs | The developer initially described these as self-made, but exact PCM comparison found Sound Effect Lab, Freesound, and Pixabay source files for seven packaged sounds. Two explosion WAVs exactly match a file downloaded from ChatGPT. | Credit the identified sources and keep their license pages. Check whether any unmatched combat sounds contain third-party samples or edits that an exact comparison would miss. |
 | Japanese tutorial voice WAVs | New WAVs supplied from the developer's Audacity workspace. The developer reports the non-system voice assets were self-made. | Record performer/creator credit. |
-| System explanation voice WAVs | The developer reports AI was used. | Disclose generative AI on the itch.io page; confirm the voice tool's commercial/public-use terms. |
+| System explanation voice WAVs | The developer reports AI was used. Browser download history shows ElevenLabs speech exports during development; these have not been matched to the packaged WAVs. | Disclose generative AI on itch.io. Confirm the exact tool and subscription tier **when the shipped voice was generated**; [ElevenLabs docs](https://elevenlabs.io/docs/eleven-creative/quickstart) say free-tier output is limited to non-commercial use. |
 | `radio_beep.wav` | Converted from the developer-supplied `radioBeep.mp3`, reported as a free online asset. The original MP3 is no longer at the earlier `G:/download/radioBeep.mp3` path; the WAV has only an FFmpeg encoder tag. | **Unverified:** find its download page and confirm redistribution and attribution terms. |
 | SDL3 | Vendored SDL 3.4.16. | Include `licenses/SDL3-LICENSE.txt` in the package. |
 
-Filename-only internet searches did not establish an original source for the
-BGM or radio beep. A similarly named file is not evidence that the audio is
-the same recording or carries the same license. Do not set the itch.io page
-to Public until the unresolved rights are confirmed or the relevant assets
-are replaced. Disclose the AI system voice accurately.
+The BGM and combat effect matches below were established by comparing decoded
+PCM, not only filenames. No browser download record or original MP3 was found
+for the radio beep. Do not set the itch.io page to Public until the remaining
+rights are confirmed or the relevant assets are replaced. Disclose the AI
+system voice accurately.
 
 These fingerprints can help match a local download to its source page:
 
-| File | Duration | SHA-256 prefix | Source / license |
+| File | Duration | SHA-256 prefix | Source / match status |
 | --- | ---: | --- | --- |
-| `BGM/boss.wav` | 75.47 s | `986b45693c0b2b3e` | Unknown |
-| `BGM/elevator.wav` | 87.82 s | `ef76a1d0c8637752` | Unknown |
-| `BGM/energetic.wav` | 115.46 s | `6e7a13c5865b3010` | Unknown |
-| `BGM/hisAction.wav` | 189.99 s | `147e1835bbdb7b0a` | Unknown |
-| `BGM/win.wav` | 175.99 s | `3673f3549d01e55c` | Unknown |
+| `BGM/boss.wav` | 75.47 s | `986b45693c0b2b3e` | PCM verified: [Video Game Boss Fiight by IHateTuesdays](https://pixabay.com/music/upbeat-video-game-boss-fiight-259885/). |
+| `BGM/elevator.wav` | 87.82 s | `ef76a1d0c8637752` | PCM verified: [Hotel Elevator Music by ikoliks_aj](https://pixabay.com/music/elevator-music-hotel-elevator-music-332339/) (source MP3 retained its old `jazz-lounge-elevator-music` filename). |
+| `BGM/energetic.wav` | 115.46 s | `6e7a13c5865b3010` | PCM verified: [Energetic Happy & Upbeat Rock Music by RocknStock](https://pixabay.com/music/rock-energetic-happy-amp-upbeat-rock-music-116998/). |
+| `BGM/hisAction.wav` | 189.99 s | `147e1835bbdb7b0a` | PCM verified: [Dark Epic by Kulakovka](https://pixabay.com/music/main-title-dark-epic-274990/) (source MP3 retained its old `his-sacrifice` filename). |
+| `BGM/win.wav` | 175.99 s | `3673f3549d01e55c` | PCM verified: [Win in the Video Game by CCP-hater](https://pixabay.com/music/video-games-win-in-the-video-game-191820/). |
 | `Tutorial/radio_beep.wav` | 0.55 s | `ba11869fa35ac952` | Unknown |
+
+The identified music pages display the Pixabay Content License. Its summary
+allows using and adapting content in a larger creative work, but prohibits
+standalone distribution. The game integrates these tracks as background music;
+do not offer the audio files separately. Record the relevant source page and
+license with the release. Some pages are Content ID registered, which may
+affect promotional videos even when game use is permitted.
+
+Seven packaged combat effects were also exact PCM matches:
+
+| Game WAV | Original source | Terms shown at source |
+| --- | --- | --- |
+| `Sp3.wav` | [Sound Effect Lab: 超必殺技発動](https://soundeffect-lab.info/sound/battle/) | Game use permitted, including an exposed sound file; credit optional. |
+| `enemy_is_hit.wav` | [Sound Effect Lab: ロボットを強く殴る3](https://soundeffect-lab.info/sound/machine/) | Same Sound Effect Lab terms. A second local copy downloaded from ChatGPT has identical PCM. |
+| `boss_change_mode.wav` | [Sound Effect Lab: 巨大ロボットが腕を動かす1](https://soundeffect-lab.info/sound/machine/) | Same Sound Effect Lab terms. |
+| `direction_set.wav` | [Sound Effect Lab: 決定ボタンを押す13](https://soundeffect-lab.info/sound/button/) | Same Sound Effect Lab terms. |
+| `object-falling.wav` | [Pixabay: Object Falling by Universfield](https://pixabay.com/sound-effects/film-special-effects-object-falling-143024/) | Pixabay Content License. |
+| `sharp_whoosh.wav` | [Freesound: Whoosh #1 by Kinoton](https://freesound.org/people/Kinoton/sounds/427823/) | CC0. |
+| `boss_riser.wav` | [Freesound: Sci-fi riser synth whoosh by feastingfrog](https://freesound.org/people/feastingfrog/sounds/760190/) | CC0. |
+
+`battle_explosion.wav` and `explosion.wav` match a file downloaded from a
+ChatGPT page. The original creation method is not established from that
+download record. `OLD/whoosh.wav` matches a Freesound CC0 file but is **not**
+included in the package. See [Sound Effect Lab's game distribution FAQ](https://soundeffect-lab.info/faq/)
+and each Freesound page for the current terms.

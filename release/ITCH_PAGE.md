@@ -70,9 +70,19 @@ not prevent play.
 
 ### Credits and disclosure
 
-Models, UI, story art, combat sounds, and Japanese personnel voice: created by
-the developer. System explanation voice: generated with AI. The five BGM
-tracks and radio beep are third-party assets; their creator names, source
-links, licenses, and any required attribution must be inserted here before
-publication. Select the appropriate generative-AI disclosure in itch.io's
-project settings.
+Models, UI, story art, and Japanese personnel voice: created by the developer.
+Some combat sounds use licensed third-party samples; see the credits below.
+System explanation voice: generated with AI. Music from
+Pixabay: [Hotel Elevator Music by ikoliks_aj](https://pixabay.com/music/elevator-music-hotel-elevator-music-332339/),
+[Energetic Happy & Upbeat Rock Music by RocknStock](https://pixabay.com/music/rock-energetic-happy-amp-upbeat-rock-music-116998/),
+[Dark Epic by Kulakovka](https://pixabay.com/music/main-title-dark-epic-274990/),
+and [Win in the Video Game by CCP-hater](https://pixabay.com/music/video-games-win-in-the-video-game-191820/).
+The Boss track is [Video Game Boss Fiight by IHateTuesdays](https://pixabay.com/music/upbeat-video-game-boss-fiight-259885/).
+Combat effects include [Sound Effect Lab](https://soundeffect-lab.info/),
+[Object Falling by Universfield on Pixabay](https://pixabay.com/sound-effects/film-special-effects-object-falling-143024/),
+[Whoosh #1 by Kinoton on Freesound](https://freesound.org/people/Kinoton/sounds/427823/),
+and [Sci-fi riser synth whoosh by feastingfrog on Freesound](https://freesound.org/people/feastingfrog/sounds/760190/).
+The radio beep creator and source still need confirmation or replacement.
+Select the appropriate
+generative-AI disclosure in itch.io's project settings. See `ASSET_RIGHTS.md`
+before making this draft public.

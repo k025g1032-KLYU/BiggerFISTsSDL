@@ -115,6 +115,7 @@ foreach ($directory in @('assets/sound', 'assets/sound/BGM',
 
 Copy-ReleaseFile (Join-Path $PSScriptRoot '.itch.toml') '.itch.toml'
 Copy-ReleaseFile (Join-Path $PSScriptRoot 'PLAYER_README.txt') 'README.txt'
+Copy-ReleaseFile (Join-Path $PSScriptRoot 'CREDITS.txt') 'CREDITS.txt'
 Copy-ReleaseFile (Join-Path $projectRoot 'vendor/SDL/LICENSE.txt') 'licenses/SDL3-LICENSE.txt'
 
 $gitCommit = (& git -C $projectRoot rev-parse HEAD).Trim()
