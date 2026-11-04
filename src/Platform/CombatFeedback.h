@@ -52,8 +52,7 @@ public:
     void SetMusic(const std::string& name);
     const std::string& GetCurrentMusic() const { return currentMusic_; }
     bool IsMusicQueued(const std::string& name) const;
-    void PlayTutorialVoice(const std::string& name,
-        bool queueInitialSystemCheck = true);
+    void PlayTutorialVoice(const std::string& name);
     void PlayTutorialRadioBeep();
     void StopTutorialRadioBeep();
     bool IsTutorialRadioBeepPlaying() const;
@@ -93,8 +92,6 @@ private:
     std::unordered_map<std::string, Clip> cues_;
     std::string currentMusic_;
     std::string currentVoice_;
-    bool tutorialCheckPending_ = false;
-    bool tutorialCheckPlayed_ = false;
     bool engineRequested_ = false;
     float engineFadeRemaining_ = 0.0f;
     CombatFeedbackConfig config_{};

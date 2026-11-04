@@ -26,6 +26,7 @@ struct ModelInstance {
     float scale = 1.0f;
     Vector3 scaleAxes{ 1.0f, 1.0f, 1.0f };
     Vector3 colorTint{ 1.0f, 1.0f, 1.0f };
+    float specularLift = 0.0f;
     float opacity = 1.0f;
     bool transparent = false;
     ModelRenderLayer renderLayer = ModelRenderLayer::World;

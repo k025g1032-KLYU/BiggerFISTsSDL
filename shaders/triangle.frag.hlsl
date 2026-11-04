@@ -35,6 +35,7 @@ float4 main(VertexOutput input) : SV_Target0 {
     float3 normal = input.worldNormal;
     float3 viewDirection = normalize(cameraPosition.xyz - input.worldPosition);
     float3 shade = materialAmbientAndOpacity.rgb;
+    float3 additiveSpecular = 0.0f;
     [unroll]
     for (int index = 0; index < 3; ++index) {
         float3 lightDirection = normalize(lightDirections[index]);
@@ -45,8 +46,10 @@ float4 main(VertexOutput input) : SV_Target0 {
         float specular = pow(saturate(dot(normal, halfVector)), 4.0f);
         shade += diffuse * materialDiffuseAndWrap.rgb +
             specular * materialSpecular.rgb;
+        additiveSpecular += specular * materialSpecular.rgb;
     }
-    float3 litColor = sampled.rgb * colorTint.rgb * shade;
+    float3 litColor = sampled.rgb * colorTint.rgb * shade +
+        additiveSpecular * materialSpecular.w;
     // KamataEngine draws to an sRGB render target. Encode when SDL's
     // swapchain target is UNORM; sRGB targets perform this conversion.
     if (cameraPosition.w > 0.5f) {

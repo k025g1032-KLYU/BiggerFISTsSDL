@@ -22,13 +22,13 @@ int main() {
     tutorial.Start(player);
     TutorialVoiceCue voiceCue = tutorial.ConsumeVoiceCue();
     success &= Check(voiceCue.path != nullptr &&
-        std::string_view(voiceCue.path) == "personnel.wav" &&
+        std::string_view(voiceCue.path) == "visual_link.wav" &&
         voiceCue.type == TutorialVoiceCueType::Stage,
         "initial personnel instruction is a stage contact");
     Wait(tutorial, player, 800);
     voiceCue = tutorial.ConsumeVoiceCue();
     success &= Check(voiceCue.path != nullptr &&
-        std::string_view(voiceCue.path) == "personnel.wav" &&
+        std::string_view(voiceCue.path) == "visual_link.wav" &&
         voiceCue.type == TutorialVoiceCueType::Reminder,
         "repeated personnel instruction is a reminder without a stage beep");
     GameInput fullInput;
@@ -55,6 +55,7 @@ int main() {
     tutorial.Update(1.0f / 60.0f, {}, player, false);
     voiceCue = tutorial.ConsumeVoiceCue();
     success &= Check(voiceCue.path != nullptr &&
+        std::string_view(voiceCue.path) == "mobility.wav" &&
         voiceCue.type == TutorialVoiceCueType::Stage,
         "next tutorial step is a new stage contact");
     success &= Check(tutorial.GetStep() == TutorialStep::Mobility &&
@@ -66,6 +67,10 @@ int main() {
     Wait(tutorial, player);
     success &= Check(tutorial.GetStep() == TutorialStep::Punch,
         "Mobility requires movement and look");
+    voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        std::string_view(voiceCue.path) == "punch.wav",
+        "Punch uses its own voice clip");
     fullInput.shiftDown = true;
     fullInput.rightMouseDown = true;
     const GameInput punchInput = tutorial.FilterInput(fullInput);
@@ -79,6 +84,10 @@ int main() {
     Wait(tutorial, player);
     success &= Check(tutorial.GetStep() == TutorialStep::RocketPunch,
         "both ordinary punches advance to RocketPunch");
+    voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        std::string_view(voiceCue.path) == "rocket_punch.wav",
+        "Rocket Punch uses its own voice clip");
     success &= Check(tutorial.FilterInput(fullInput).allowRocketCharge,
         "Rocket Punch step restores mouse Rocket input");
     player.leftRocketHit = player.rightRocketHit = true;
@@ -87,12 +96,31 @@ int main() {
     Wait(tutorial, player);
     success &= Check(tutorial.GetStep() == TutorialStep::Defense,
         "both returned rockets advance to Defense");
+    voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        std::string_view(voiceCue.path) == "defense.wav",
+        "Defense uses its own voice clip");
+    for (int tick = 0; tick < TutorialSession::kRadioBeepTicks +
+        TutorialSession::StageVoiceDurationTicks(TutorialStep::Defense); ++tick)
+        tutorial.Update(1.0f / 60.0f, {}, player, false, true);
+    success &= Check(!tutorial.IsDefenseInstructionComplete(),
+        "Defense waits while the personnel voice is playing");
+    tutorial.Update(1.0f / 60.0f, {}, player, false, false);
+    success &= Check(tutorial.IsDefenseInstructionComplete(),
+        "Defense becomes ready after the personnel voice finishes");
+    tutorial.Update(1.0f / 60.0f, {}, player, false, true);
+    success &= Check(tutorial.IsDefenseInstructionComplete(),
+        "Later reminder voice does not delay subsequent training missiles");
     player.playerHit = true;
     tutorial.Update(1.0f / 60.0f, {}, player);
     player.playerHit = false;
     Wait(tutorial, player);
     success &= Check(tutorial.GetStep() == TutorialStep::Dodge,
         "shield hit advances to Dodge");
+    voiceCue = tutorial.ConsumeVoiceCue();
+    success &= Check(voiceCue.path != nullptr &&
+        std::string_view(voiceCue.path) == "dodge.wav",
+        "Dodge uses its own voice clip");
     player.dodgeStarted = true;
     tutorial.Update(1.0f / 60.0f, {}, player);
     player.dodgeStarted = false;
@@ -100,6 +128,9 @@ int main() {
     success &= Check(tutorial.IsComplete() &&
         tutorial.FilterInput(fullInput).moveX == 1.0f,
         "Dodge enters unrestricted free practice");
+    success &= Check(std::string_view(TutorialSession::StageVoicePath(
+            TutorialStep::Complete)) == "free_practice.wav",
+        "free practice uses its own voice clip");
     tutorial.Start(player);
     tutorial.SkipToFreePractice();
     voiceCue = tutorial.ConsumeVoiceCue();

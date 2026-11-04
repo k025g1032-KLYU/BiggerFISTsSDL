@@ -545,7 +545,7 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
                     model->scaleAxes.z * tuning.chargeImpactDepthScale};
             }
         }
-        if (enemy.type == BattleEnemyType::ChargeUnit &&
+        if (enemy.type == BattleEnemyType::ChargeUnit && !enemy.defeated &&
             enemy.chargeState == BattleEnemy::ChargeState::Charging) {
             add(enemy.id + "_flame", "flame",
                 {displayPosition.x - enemy.chargeDirection.x * 1.2f,

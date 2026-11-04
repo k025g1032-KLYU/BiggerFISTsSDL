@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 
 int main(int argc, char** argv) {
     if (argc != 3) {
@@ -27,6 +28,7 @@ int main(int argc, char** argv) {
         std::abs(config.bossSpreadBurstExplosionGain - 0.75f) > 0.001f ||
         std::abs(config.shieldedProjectileExplosionGain - 0.30f) > 0.001f ||
         std::abs(config.tutorialPersonnelGain - 0.95f) > 0.001f ||
+        std::abs(config.tutorialVoiceMusicGain - 0.20f) > 0.001f ||
         std::abs(config.tutorialRadioBeepGain - 0.55f) > 0.001f) {
         std::puts("FAIL: original audio gains were not loaded");
         return 1;
@@ -105,6 +107,35 @@ int main(int argc, char** argv) {
         std::puts("FAIL: radio beep duration does not fit the fixed 33 tick delay");
         return 1;
     }
+    for (const auto& [name, ticks] : {
+            std::pair{"connect_start.wav", TutorialIntroPresentation::kConnectVoiceTicks},
+            std::pair{"base.wav", TutorialIntroPresentation::kBaseVoiceTicks},
+            std::pair{"shield.wav", TutorialIntroPresentation::kShieldVoiceTicks},
+            std::pair{"visual_link.wav", 372},
+            std::pair{"mobility.wav", 375},
+            std::pair{"punch.wav", 363},
+            std::pair{"rocket_punch.wav", 425},
+            std::pair{"defense.wav", 301},
+            std::pair{"dodge.wav", 298},
+            std::pair{"free_practice.wav", 864}}) {
+        SDL_AudioSpec spec{};
+        Uint8* data = nullptr;
+        Uint32 bytes = 0;
+        const std::string path =
+            (soundDirectory / "Tutorial" / name).string();
+        if (!SDL_LoadWAV(path.c_str(), &spec, &data, &bytes)) {
+            std::printf("FAIL: tutorial WAV %s: %s\n", name, SDL_GetError());
+            return 1;
+        }
+        const double seconds = static_cast<double>(bytes) /
+            (SDL_AUDIO_FRAMESIZE(spec) * spec.freq);
+        SDL_free(data);
+        if (seconds > ticks / 60.0 || ticks / 60.0 - seconds > 0.1) {
+            std::printf("FAIL: voice %s does not match %d fixed ticks\n",
+                name, ticks);
+            return 1;
+        }
+    }
     feedback.SetMusic("elevator");
     if (feedback.GetCurrentMusic() != "elevator" ||
         !feedback.IsMusicQueued("elevator")) {
@@ -118,13 +149,16 @@ int main(int argc, char** argv) {
         std::puts("FAIL: radio beep did not play separately from personnel voice");
         return 1;
     }
-    feedback.PlayTutorialVoice("personnel.wav", false);
+    feedback.PlayTutorialVoice("connect_start.wav");
     if (feedback.GetCurrentMusic() != "elevator" ||
         !feedback.IsTutorialVoicePlaying() ||
         feedback.IsTutorialRadioBeepPlaying()) {
         std::puts("FAIL: tutorial music or voice did not start");
         return 1;
     }
+    feedback.PlayTutorialVoice("base.wav");
+    feedback.PlayTutorialVoice("shield.wav");
+    feedback.PlayTutorialVoice("free_practice.wav");
     feedback.PlayTutorialVoice("system/system_check_start.wav");
     if (!feedback.IsTutorialSystemVoicePlaying()) {
         std::puts("FAIL: explicit system check did not follow the briefing");

@@ -30,6 +30,9 @@ struct TutorialVoiceCue {
 
 class TutorialSession {
 public:
+    static constexpr int kRadioBeepTicks = 33;
+    static const char* StageVoicePath(TutorialStep step);
+    static int StageVoiceDurationTicks(TutorialStep step);
     void Start(const TutorialObservation& player, bool playInitialPersonnel = true);
     GameInput FilterInput(GameInput input) const;
     void Update(float seconds, const GameInput& input,
@@ -50,6 +53,9 @@ public:
     bool IsConfirming() const { return confirmationPending_; }
     bool IsAwaitingInput() const {
         return !IsComplete() && !confirmationPending_ && gate_ <= 0.0f;
+    }
+    bool IsDefenseInstructionComplete() const {
+        return step_ == TutorialStep::Defense && defenseInstructionComplete_;
     }
     bool ShowFreePracticeCaption() const {
         return IsComplete() && freePracticeCaptionRemaining_ > 0.0f;
@@ -73,5 +79,7 @@ private:
     bool cockpitAlignmentPending_ = false;
     bool leftHit_ = false;
     bool rightHit_ = false;
+    int defenseInstructionTicksRemaining_ = 0;
+    bool defenseInstructionComplete_ = false;
     TutorialVoiceCue cue_{};
 };

@@ -427,6 +427,8 @@ int Application::Run(const ApplicationOptions& options) {
     bool tutorialPendingStart = false;
     bool visualLinkContactPending = false;
     int pendingTutorialPersonnelTicks = 0;
+    std::string pendingTutorialVoicePath;
+    bool freePracticeContactPending = false;
     TutorialIntroPresentation tutorialIntro;
     bool combatThirdPerson = false;
     bool combatDataVisible = false;
@@ -580,6 +582,8 @@ int Application::Run(const ApplicationOptions& options) {
                         firstPersonGame->BeginTutorialCockpitAlignment();
                         combatFeedback->StopTutorialVoice();
                         pendingTutorialPersonnelTicks = 0;
+                        pendingTutorialVoicePath.clear();
+                        freePracticeContactPending = false;
                         visualLinkContactPending = false;
                         combatFeedback->StopCue("cockpitStart");
                         cockpitPresentation.Reset();
@@ -601,6 +605,8 @@ int Application::Run(const ApplicationOptions& options) {
                         combatFeedback->StopCue("systemOffline");
                         combatFeedback->StopTutorialVoice();
                         pendingTutorialPersonnelTicks = 0;
+                        pendingTutorialVoicePath.clear();
+                        freePracticeContactPending = false;
                         visualLinkContactPending = false;
                         tutorialIntro.Reset();
                         offlineRestartCuePlayed = false;
@@ -722,8 +728,6 @@ int Application::Run(const ApplicationOptions& options) {
                                 tutorialIntro.Start();
                                 firstPersonGame->BeginTutorialBaseBriefing();
                                 combatFeedback->PlayTutorialRadioBeep();
-                                pendingTutorialPersonnelTicks =
-                                    TutorialIntroPresentation::kRadioBeepTicks;
                                 tutorialPendingStart = false;
                             }
                         }
@@ -731,12 +735,14 @@ int Application::Run(const ApplicationOptions& options) {
                     }
                     if (gameFlow->GetPhase() == FlowPhase::Tutorial &&
                         tutorialIntro.IsActive()) {
-                        if (pendingTutorialPersonnelTicks > 0) {
-                            --pendingTutorialPersonnelTicks;
-                            if (pendingTutorialPersonnelTicks == 0)
-                                combatFeedback->PlayTutorialVoice("personnel.wav", false);
-                        }
                         tutorialIntro.Update();
+                        const int introTick = tutorialIntro.GetIntroTick();
+                        if (introTick == TutorialIntroPresentation::kRadioBeepTicks)
+                            combatFeedback->PlayTutorialVoice("connect_start.wav");
+                        else if (introTick == TutorialIntroPresentation::kBaseVoiceStartTick)
+                            combatFeedback->PlayTutorialVoice("base.wav");
+                        else if (introTick == TutorialIntroPresentation::kShieldVoiceStartTick)
+                            combatFeedback->PlayTutorialVoice("shield.wav");
                         firstPersonGame->SetTutorialBaseBriefingProgress(
                             tutorialIntro.GetBaseFacingProgress());
                         if (!tutorialIntro.IsActive()) {
@@ -800,9 +806,12 @@ int Application::Run(const ApplicationOptions& options) {
                                 defenseContact),
                             combatFeedback->IsTutorialSystemVoicePlaying(),
                             combatFeedback->IsTutorialVoicePlaying());
-                        if (tutorial->GetStep() != previousStep)
+                        if (tutorial->GetStep() != previousStep) {
                             tutorialEncounter->EnterStep(tutorial->GetStep(),
                                 *firstPersonGame);
+                            if (tutorial->IsComplete())
+                                freePracticeContactPending = true;
+                        }
                         const TutorialVoiceCue cue = tutorial->ConsumeVoiceCue();
                         bool contactStartedThisTick = false;
                         if (cue.path != nullptr) {
@@ -810,10 +819,12 @@ int Application::Run(const ApplicationOptions& options) {
                                 combatFeedback->PlayTutorialRadioBeep();
                                 pendingTutorialPersonnelTicks =
                                     TutorialIntroPresentation::kRadioBeepTicks;
+                                pendingTutorialVoicePath = cue.path;
                                 contactStartedThisTick = true;
                                 tutorialIntro.HidePersonnelCue();
                             } else {
                                 pendingTutorialPersonnelTicks = 0;
+                                pendingTutorialVoicePath.clear();
                                 combatFeedback->PlayTutorialVoice(cue.path);
                                 if (cue.type == TutorialVoiceCueType::Reminder) {
                                     if (playDataReporter)
@@ -831,6 +842,8 @@ int Application::Run(const ApplicationOptions& options) {
                                 combatFeedback->PlayTutorialRadioBeep();
                                 pendingTutorialPersonnelTicks =
                                     TutorialIntroPresentation::kRadioBeepTicks;
+                                pendingTutorialVoicePath =
+                                    TutorialSession::StageVoicePath(TutorialStep::VisualLink);
                                 contactStartedThisTick = true;
                             }
                         }
@@ -838,9 +851,11 @@ int Application::Run(const ApplicationOptions& options) {
                             !contactStartedThisTick) {
                             if (tutorial->IsConfirming()) {
                                 pendingTutorialPersonnelTicks = 0;
+                                pendingTutorialVoicePath.clear();
                                 combatFeedback->StopTutorialRadioBeep();
                             } else if (--pendingTutorialPersonnelTicks == 0) {
-                                combatFeedback->PlayTutorialVoice("personnel.wav", false);
+                                combatFeedback->PlayTutorialVoice(pendingTutorialVoicePath);
+                                pendingTutorialVoicePath.clear();
                                 tutorialIntro.ShowPersonnelCue(tutorial->GetStep());
                             }
                         }
@@ -866,10 +881,29 @@ int Application::Run(const ApplicationOptions& options) {
                     if (combatSession->IsPractice()) {
                         tutorial->Update(static_cast<float>(FixedStepClock::kStepSeconds),
                             stepInput.game, ObserveTutorial(*firstPersonGame));
+                        if (freePracticeContactPending &&
+                            !combatFeedback->IsTutorialVoicePlaying()) {
+                            freePracticeContactPending = false;
+                            combatFeedback->PlayTutorialRadioBeep();
+                            pendingTutorialPersonnelTicks =
+                                TutorialIntroPresentation::kRadioBeepTicks;
+                            pendingTutorialVoicePath =
+                                TutorialSession::StageVoicePath(TutorialStep::Complete);
+                        } else if (pendingTutorialPersonnelTicks > 0 &&
+                            --pendingTutorialPersonnelTicks == 0) {
+                            combatFeedback->PlayTutorialVoice(pendingTutorialVoicePath);
+                            pendingTutorialVoicePath.clear();
+                            tutorialIntro.ShowPersonnelCue(TutorialStep::Complete);
+                        }
                         const PracticeCommand command = stepInput.game.practiceCommand;
                         if (command == PracticeCommand::FullStartup ||
                             command == PracticeCommand::QuickStartup ||
                             command == PracticeCommand::BossStartup) {
+                            combatFeedback->StopTutorialVoice();
+                            pendingTutorialPersonnelTicks = 0;
+                            pendingTutorialVoicePath.clear();
+                            freePracticeContactPending = false;
+                            tutorialIntro.HidePersonnelCue();
                             combatFeedback->StopBattleAudio();
                             combatFeedback->StopCue("cockpitStart");
                             combatSession->Reset();
@@ -893,6 +927,11 @@ int Application::Run(const ApplicationOptions& options) {
                             }
                         }
                         if (stepInput.game.resetTarget.pressed) {
+                            combatFeedback->StopTutorialVoice();
+                            pendingTutorialPersonnelTicks = 0;
+                            pendingTutorialVoicePath.clear();
+                            freePracticeContactPending = false;
+                            tutorialIntro.HidePersonnelCue();
                             combatFeedback->StopBattleAudio();
                             firstPersonGame->ResetCombatState();
                             tutorialEncounter->ResetTargets(*firstPersonGame);

@@ -543,7 +543,7 @@ bool MeshRenderer::Render(const ModelScene& scene, WindowSettings& windowSetting
                 draw.material.diffuse[0], draw.material.diffuse[1],
                 draw.material.diffuse[2], 0.5f,
                 draw.material.specular[0], draw.material.specular[1],
-                draw.material.specular[2], 0.0f,
+                draw.material.specular[2], scene.models[i].specularLift,
                 scene.cameraPosition.x, scene.cameraPosition.y,
                 scene.cameraPosition.z, encodeSrgbOutput_ ? 1.0f : 0.0f};
             SDL_PushGPUFragmentUniformData(commands, 0, colorUniform,

@@ -66,6 +66,14 @@ int FindRectangle(const UiDrawList& list, float x, float y, float width,
     return -1;
 }
 
+int FindDiamond(const UiDrawList& list, float centerX, float centerY,
+    float size, float alpha) {
+    const int index = FindRectangle(list, centerX - size * 0.5f,
+        centerY - size * 0.5f, size, size, alpha);
+    return index >= 0 && Near(list.GetCommands()[index].rotationRadians,
+        0.7853982f) ? index : -1;
+}
+
 int FindRadarRay(const UiDrawList& list, UiColor color) {
     const auto& commands = list.GetCommands();
     for (std::size_t index = 0; index < commands.size(); ++index) {
@@ -230,7 +238,7 @@ int main() {
          {"coincident", RadarContactKind::Target, {}, {}}}, 1.0f);
     int directionMarkers = 0;
     int frontMarkers = 0;
-    bool enemyTint = false, bossTint = false;
+    bool enemyTint = false;
     bool projectileTint = false, targetTint = false;
     for (const UiCommand& command : directionList.GetCommands()) {
         if (command.image != "white1x1.png" ||
@@ -240,17 +248,27 @@ int main() {
         if (Near(command.x, 636.5f) && Near(command.y, 296.5f))
             ++frontMarkers;
         enemyTint |= command.color.r < 0.1f;
-        bossTint |= command.color.r > 0.4f && command.color.r < 0.5f;
         projectileTint |= command.color.r > 0.9f && command.color.g < 0.2f;
         targetTint |= command.color.g > 0.8f && command.color.b > 0.8f;
     }
     pass &= Check(CountRingSegments(directionList, 640.0f, 360.0f,
             60.0f, UiPlacement::Safe) == 48 &&
-        directionMarkers == 5 && frontMarkers == 2 &&
-        enemyTint && bossTint && projectileTint && targetTint &&
-        FindRectangle(directionList, 695.5f, 355.5f, 9, 9, 0.55f) >= 0 &&
+        directionMarkers == 4 && frontMarkers == 2 &&
+        enemyTint && projectileTint && targetTint &&
+        FindDiamond(directionList, 700.0f, 360.0f, 8.0f, 1.0f) >= 0 &&
+        FindDiamond(directionList, 700.0f, 360.0f, 5.0f, 0.70f) >= 0 &&
         FindRectangle(directionList, 635.5f, 295.5f, 9, 9, 0.55f) >= 0,
         "Direction ring uses translucent type colors, outlines and ID deduplication");
+    UiDrawList overlappingDirection;
+    DrawCombatDirectionRingContacts(overlappingDirection, radarOrigin, 0.0f,
+        {{"boss", RadarContactKind::Boss, {0, 0, 30}, {0, 0, 30}},
+         {"enemy", RadarContactKind::Enemy, {0, 0, 20}, {0, 0, 20}}}, 1.0f);
+    const int directionEnemy = FindRectangle(overlappingDirection,
+        636.5f, 296.5f, 7.0f, 7.0f, 0.70f);
+    const int directionBoss = FindDiamond(overlappingDirection,
+        640.0f, 300.0f, 8.0f, 1.0f);
+    pass &= Check(directionEnemy >= 0 && directionBoss > directionEnemy,
+        "Direction ring draws the Boss diamond above overlapping enemies");
     UiDrawList directionInterpolation;
     const RadarContact directionMoving{"moving", RadarContactKind::Target,
         {0.0f, 0.0f, 20.0f}, {20.0f, 0.0f, 0.0f}};
@@ -331,7 +349,10 @@ int main() {
          {"target", RadarContactKind::Target, {-20, 0, 0}, {-20, 0, 0}},
          {"enemy", RadarContactKind::Enemy, {0, 0, 20}, {0, 0, 20}}}, 1.0f);
     const int enemyMarker = FindRectangle(radarList, 1161.5f, 499.0f, 7, 7);
-    const int bossMarker = FindRectangle(radarList, 1199.0f, 536.5f, 7, 7);
+    const int bossMarker = FindDiamond(radarList,
+        1202.5f, 540.0f, 5.0f, 1.0f);
+    const int bossOutline = FindDiamond(radarList,
+        1202.5f, 540.0f, 8.0f, 1.0f);
     const int projectileMarker = FindRectangle(radarList, 1161.5f, 574.0f, 7, 7);
     const int targetMarker = FindRectangle(radarList, 1124.0f, 536.5f, 7, 7);
     const int radarCross = FindRectangle(radarList,
@@ -359,20 +380,35 @@ int main() {
         FindRectangle(reticleList, 631.0f, 358.5f, 18, 3) >= 0 &&
         FindText(radarList, "FWD", 1151.5f, 440.0f) >= 0 &&
         FindText(radarList, "FWD", 1152.5f, 441.0f) >= 0 &&
-        markerCount == 4 && outerRingSegments == 48 &&
+        markerCount == 3 && outerRingSegments == 48 &&
         CountRingSegments(radarList, 1165.0f, 540.0f,
             23.0f, UiPlacement::RightEdge) == 0 &&
-        enemyMarker >= 0 && bossMarker >= 0 &&
+        enemyMarker >= 0 && bossMarker >= 0 && bossOutline >= 0 &&
         projectileMarker >= 0 && targetMarker >= 0 &&
         Near(radarList.GetCommands()[0].color.a, 0.25f) &&
         radarList.GetCommands()[0].placement == UiPlacement::RightEdge &&
         radarList.GetCommands()[enemyMarker].placement == UiPlacement::RightEdge &&
         reticleList.GetCommands()[verticalCross].placement == UiPlacement::Safe &&
         radarList.GetCommands()[enemyMarker].color.r < 0.1f &&
-        radarList.GetCommands()[bossMarker].color.r < 0.5f &&
+        Near(radarList.GetCommands()[bossMarker].color.r, 0.0f) &&
+        Near(radarList.GetCommands()[bossMarker].color.g, 0.0f) &&
+        Near(radarList.GetCommands()[bossMarker].color.b, 0.0f) &&
+        Near(radarList.GetCommands()[bossOutline].color.r, 1.0f) &&
+        Near(radarList.GetCommands()[bossOutline].color.g, 1.0f) &&
+        Near(radarList.GetCommands()[bossOutline].color.b, 1.0f) &&
         radarList.GetCommands()[projectileMarker].color.r > 0.9f &&
         radarList.GetCommands()[targetMarker].color.g > 0.8f,
         "Right-edge radar has one enlarged ring and a center cross; the reticle is separate");
+    UiDrawList overlappingRadar;
+    DrawCombatRadarContacts(overlappingRadar, radarOrigin, 0.0f,
+        {{"boss", RadarContactKind::Boss, {0, 0, 20}, {0, 0, 20}},
+         {"enemy", RadarContactKind::Enemy, {0, 0, 20}, {0, 0, 20}}}, 1.0f);
+    const int radarEnemy = FindRectangle(overlappingRadar,
+        1161.5f, 499.0f, 7.0f, 7.0f);
+    const int radarBoss = FindDiamond(overlappingRadar,
+        1165.0f, 502.5f, 8.0f, 1.0f);
+    pass &= Check(radarEnemy >= 0 && radarBoss > radarEnemy,
+        "Right-edge radar draws the Boss diamond above overlapping enemies");
     const int forwardShadow = FindText(radarList, "FWD", 1152.5f, 441.0f);
     const int forwardText = FindText(radarList, "FWD", 1151.5f, 440.0f);
     pass &= Check(forwardShadow >= 0 && forwardText == forwardShadow + 3 &&
@@ -959,6 +995,7 @@ int main() {
     pass &= Check(steps.GetStep() == TutorialStep::Punch &&
         FindText(list, "SHIFT + LMB / RMB: PUNCH   L WAIT   R WAIT",
             360, 168) >= 0 &&
+        FindText(list, "GAMEPAD LT / RT: PUNCH", 360, 190) >= 0 &&
         FindText(list, "L ARM", 440, 570, 1.3f) >= 0 &&
         !HasRightRadar(list) &&
         CountRingSegments(list, 640.0f, 360.0f,
@@ -980,6 +1017,7 @@ int main() {
     pass &= Check(steps.GetStep() == TutorialStep::RocketPunch &&
         FindText(list, "LMB / RMB: ROCKET PUNCH   L WAIT   R WAIT",
             360, 168) >= 0 &&
+        FindText(list, "GAMEPAD LB / RB: ROCKET PUNCH", 360, 190) >= 0 &&
         FindText(list, "LMB / RMB: ROCKET PUNCH   L WAIT   R WAIT",
             361, 169) >= 0 &&
         HasRightRadar(list) &&
@@ -1311,9 +1349,11 @@ int main() {
     BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::CenterOnly, &briefing);
-    const int communicationPanel = FindRectangle(list, 930, 54, 330, 120);
+    const int communicationPanel = FindRectangle(list, 940, 54, 320, 124);
     pass &= Check(communicationPanel >= 0 &&
-        FindText(list, "THIS IS THE BASE. DEFEND IT.", 944, 112) < 0,
+        FindText(list, "ARSENAL CHIEF", 954, 64) >= 0 &&
+        FindText(list, "TEST LINK", 1150, 67, 0.8f) < 0 &&
+        FindText(list, "ARSENAL CHIEF HERE.", 954, 95) < 0,
         "radio beep opens the communication panel before spoken subtitles");
     for (int tick = 1; tick < TutorialIntroPresentation::kRadioBeepTicks; ++tick)
         briefing.Update();
@@ -1321,9 +1361,10 @@ int main() {
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::CenterOnly, &briefing);
     const int briefingCaption = FindText(list,
-        "THIS IS THE BASE. DEFEND IT.", 944, 112);
-    const int speakingPanel = FindRectangle(list, 930, 54, 330, 120);
+        "ARSENAL CHIEF HERE.", 954, 95);
+    const int speakingPanel = FindRectangle(list, 940, 54, 320, 124);
     pass &= Check(speakingPanel >= 0 && briefingCaption > speakingPanel &&
+        FindText(list, "DO YOU READ ME?", 954, 141) > briefingCaption &&
         list.GetCommands()[speakingPanel].placement == UiPlacement::RightEdge &&
         FindText(list, "PILOT OPERATION VERIFICATION  01 / 06", 360, 112) < 0,
         "briefing uses the right-edge communication panel instead of tutorial controls");
@@ -1332,7 +1373,7 @@ int main() {
         BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
             false, scene, list, 0.0f, width, height, nullptr,
             RadarDisplayMode::CenterOnly, &briefing);
-        const int panel = FindRectangle(list, 930, 54, 330, 120);
+        const int panel = FindRectangle(list, 940, 54, 320, 124);
         if (panel < 0) {
             pass &= Check(false, "communication panel exists at each viewport size");
             continue;
@@ -1350,7 +1391,7 @@ int main() {
     BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::CenterOnly, &briefing);
-    pass &= Check(FindRectangle(list, 930, 54, 330, 120) < 0,
+    pass &= Check(FindRectangle(list, 940, 54, 320, 124) < 0,
         "communication panel clears when the briefing is skipped");
     return pass ? 0 : 1;
 }

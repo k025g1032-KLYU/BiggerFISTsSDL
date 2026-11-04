@@ -4,13 +4,17 @@
 
 class TutorialIntroPresentation {
 public:
-    static constexpr int kRadioBeepTicks = 33;
-    static constexpr int kPresentationTicks = 210;
-    static constexpr int kDurationTicks = kRadioBeepTicks + kPresentationTicks;
-    static constexpr int kBaseTurnEndTick = 48;
-    static constexpr int kRiseStartTick = 48;
-    static constexpr int kRiseEndTick = 150;
-    static constexpr int kShieldEndTick = 195;
+    static constexpr int kRadioBeepTicks = TutorialSession::kRadioBeepTicks;
+    static constexpr int kConnectVoiceTicks = 378;
+    static constexpr int kBaseVoiceTicks = 316;
+    static constexpr int kShieldVoiceTicks = 411;
+    static constexpr int kBaseVoiceStartTick = kRadioBeepTicks + kConnectVoiceTicks;
+    static constexpr int kShieldVoiceStartTick = kBaseVoiceStartTick + kBaseVoiceTicks;
+    static constexpr int kDurationTicks = kShieldVoiceStartTick + kShieldVoiceTicks;
+    static constexpr int kBaseTurnEndTick = kBaseVoiceStartTick + 48;
+    static constexpr int kRiseStartTick = kShieldVoiceStartTick;
+    static constexpr int kRiseEndTick = kRiseStartTick + 180;
+    static constexpr int kShieldEndTick = kRiseEndTick + 120;
 
     void Start();
     void Reset();
@@ -28,10 +32,12 @@ public:
     float GetCommunicationOpacity() const;
     const char* GetSubtitleLine1() const;
     const char* GetSubtitleLine2() const;
+    const char* GetSubtitleLine3() const;
 
 private:
     bool active_ = false;
     int introTick_ = 0;
     int personnelTick_ = -1;
+    int personnelDurationTicks_ = 0;
     TutorialStep personnelStep_ = TutorialStep::VisualLink;
 };

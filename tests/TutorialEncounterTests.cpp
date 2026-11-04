@@ -72,6 +72,15 @@ void AdvanceToDefense(TutorialSession& tutorial,
     Wait(tutorial, observation);
 }
 
+void FinishDefenseInstruction(TutorialSession& tutorial,
+    TutorialObservation& observation) {
+    for (int tick = 0; tick < TutorialSession::kRadioBeepTicks +
+        TutorialSession::StageVoiceDurationTicks(TutorialStep::Defense) + 1;
+        ++tick) {
+        tutorial.Update(kStep, {}, observation);
+    }
+}
+
 Vector3 DefenseMissileAtTwoSeconds(int renderedFps) {
     FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{});
@@ -83,6 +92,7 @@ Vector3 DefenseMissileAtTwoSeconds(int renderedFps) {
     AdvanceToRocket(tutorial, observation);
     AdvanceToDefense(tutorial, observation);
     encounter.EnterStep(TutorialStep::Defense, player);
+    FinishDefenseInstruction(tutorial, observation);
     FixedStepClock clock;
     for (int frame = 0; frame < renderedFps * 2; ++frame) {
         const int steps = clock.Advance(1.0 / renderedFps);
@@ -182,10 +192,21 @@ int main() {
     pass &= Check(tutorial.GetStep() == TutorialStep::Defense,
         "Tutorial reached Defense");
     encounter.EnterStep(tutorial.GetStep(), player);
+    for (int tick = 0; tick < TutorialSession::kRadioBeepTicks +
+        TutorialSession::StageVoiceDurationTicks(TutorialStep::Defense);
+        ++tick) {
+        tutorial.Update(kStep, {}, observation, false, true);
+        encounter.UpdateBeforePlayer(kStep, tutorial, player);
+    }
+    pass &= Check(!encounter.HasTrainingMissile(),
+        "Defense does not fire during the personnel instruction");
+    tutorial.Update(kStep, {}, observation, false, false);
+    pass &= Check(tutorial.IsDefenseInstructionComplete(),
+        "Defense instruction completes after the radio beep and voice");
     for (int tick = 0; tick < 59; ++tick)
         encounter.UpdateBeforePlayer(kStep, tutorial, player);
     pass &= Check(!encounter.HasTrainingMissile(),
-        "Defense waits before the first training projectile");
+        "Defense keeps the initial delay after the instruction");
     for (int tick = 0; tick < 2; ++tick)
         encounter.UpdateBeforePlayer(kStep, tutorial, player);
     const FirstPersonTarget* missile =

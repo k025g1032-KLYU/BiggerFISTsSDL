@@ -178,6 +178,13 @@ private:
     float barragePhaseTime_ = 0.0f;
     float barragePitch_ = 0.0f;
     float barrageShotTimer_ = 0.0f;
+    float barrageEntryYaw_ = 0.0f;
+    float barrageTargetYaw_ = 0.0f;
+    float barrageEntryPitch_ = 0.0f;
+    std::array<BossPartPose, 3> barrageEntryCones_{};
+    Vector3 barrageEntryCoreRotation_{};
+    std::array<BossPartPose, 3> barrageExitCones_{};
+    Vector3 barrageExitCoreRotation_{};
     bool entranceRecovering_ = false;
     float entranceRecoveryTime_ = 0.0f;
     float attackTimer_ = 0.0f;
@@ -229,6 +236,9 @@ private:
     bool needleDashDirectionLocked_ = false;
     float needleDashRemaining_ = 0.0f;
     bool needleVisualInitialized_ = false;
+    float needleEntryYaw_ = 0.0f;
+    float needleTargetYaw_ = 0.0f;
+    std::array<BossPartPose, 3> needleEntryCones_{};
     Vector3 needleVisualDirection_{};
     Vector3 needleVisualTarget_{};
     std::array<Vector3, 3> needleVisualLocalStart_{};

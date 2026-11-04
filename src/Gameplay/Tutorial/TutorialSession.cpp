@@ -3,6 +3,32 @@
 #include <algorithm>
 #include <cmath>
 
+const char* TutorialSession::StageVoicePath(TutorialStep step) {
+    switch (step) {
+    case TutorialStep::VisualLink: return "visual_link.wav";
+    case TutorialStep::Mobility: return "mobility.wav";
+    case TutorialStep::Punch: return "punch.wav";
+    case TutorialStep::RocketPunch: return "rocket_punch.wav";
+    case TutorialStep::Defense: return "defense.wav";
+    case TutorialStep::Dodge: return "dodge.wav";
+    case TutorialStep::Complete: return "free_practice.wav";
+    }
+    return nullptr;
+}
+
+int TutorialSession::StageVoiceDurationTicks(TutorialStep step) {
+    switch (step) {
+    case TutorialStep::VisualLink: return 372;
+    case TutorialStep::Mobility: return 375;
+    case TutorialStep::Punch: return 363;
+    case TutorialStep::RocketPunch: return 425;
+    case TutorialStep::Defense: return 301;
+    case TutorialStep::Dodge: return 298;
+    case TutorialStep::Complete: return 864;
+    }
+    return 0;
+}
+
 void TutorialSession::Start(const TutorialObservation& player,
     bool playInitialPersonnel) {
     *this = {};
@@ -12,7 +38,7 @@ void TutorialSession::Start(const TutorialObservation& player,
     gate_ = 0.5f;
     reminderRemaining_ = 12.0f;
     cue_ = playInitialPersonnel
-        ? TutorialVoiceCue{"personnel.wav", TutorialVoiceCueType::Stage}
+        ? TutorialVoiceCue{StageVoicePath(step_), TutorialVoiceCueType::Stage}
         : TutorialVoiceCue{};
 }
 
@@ -73,8 +99,11 @@ void TutorialSession::Advance() {
     confirmationPending_ = false;
     lookAngle_ = moveDistance_ = 0.0f;
     leftHit_ = rightHit_ = false;
+    defenseInstructionTicksRemaining_ = step_ == TutorialStep::Defense
+        ? kRadioBeepTicks + StageVoiceDurationTicks(step_) : 0;
+    defenseInstructionComplete_ = false;
     if (step_ != TutorialStep::Complete)
-        cue_ = {"personnel.wav", TutorialVoiceCueType::Stage};
+        cue_ = {StageVoicePath(step_), TutorialVoiceCueType::Stage};
 }
 
 void TutorialSession::Update(float seconds, const GameInput& input,
@@ -93,6 +122,12 @@ void TutorialSession::Update(float seconds, const GameInput& input,
     previousYaw_ = yaw;
     previousPitch_ = pitch;
     previousPosition_ = position;
+    if (step_ == TutorialStep::Defense && !defenseInstructionComplete_) {
+        defenseInstructionTicksRemaining_ =
+            std::max(0, defenseInstructionTicksRemaining_ - 1);
+        if (defenseInstructionTicksRemaining_ == 0 && !anyVoicePlaying)
+            defenseInstructionComplete_ = true;
+    }
     if (confirmationPending_) {
         confirmation_ = std::max(0.0f, confirmation_ - seconds);
         if (confirmation_ <= 0.0f && !systemVoicePlaying) Advance();
@@ -102,7 +137,7 @@ void TutorialSession::Update(float seconds, const GameInput& input,
     if (!anyVoicePlaying) {
         reminderRemaining_ = std::max(0.0f, reminderRemaining_ - seconds);
         if (reminderRemaining_ <= 0.0f) {
-            cue_ = {"personnel.wav", TutorialVoiceCueType::Reminder};
+            cue_ = {StageVoicePath(step_), TutorialVoiceCueType::Reminder};
             reminderRemaining_ = 12.0f;
         }
     }
@@ -143,6 +178,8 @@ void TutorialSession::SkipToFreePractice() {
     confirmationPending_ = false;
     cockpitConnected_ = true;
     cockpitAlignmentPending_ = false;
+    defenseInstructionTicksRemaining_ = 0;
+    defenseInstructionComplete_ = false;
     freePracticeCaptionRemaining_ = 10.0f;
     cue_ = {"system/system_all_green.wav", TutorialVoiceCueType::System};
 }

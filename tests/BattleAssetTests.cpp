@@ -97,12 +97,13 @@ int main(int argc, char** argv) {
         base->position.y != DefenseLayout::kBasePosition.y ||
         base->position.z != DefenseLayout::kBasePosition.z ||
         !generator || generatorConfig == config.models.end() ||
-        generatorConfig->relativeObjPath != "Target/Target.obj" ||
+        generatorConfig->relativeObjPath != "BaseShield/BaseShieldGame.obj" ||
+        generator->scale != 1.0f ||
         generator->position.x != DefenseLayout::kGeneratorPosition.x ||
         generator->position.y != DefenseLayout::kGeneratorPosition.y ||
         generator->position.z != DefenseLayout::kGeneratorPosition.z ||
         generator->position.z != frontWall->position.z ||
-        generator->initialYDegrees != 180.0f) {
+        generator->initialYDegrees != 90.0f) {
         std::puts("FAIL: Base or defense generator placement does not match the wall prototype");
         return 1;
     }

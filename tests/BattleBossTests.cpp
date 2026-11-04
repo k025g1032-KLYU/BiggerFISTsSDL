@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -778,41 +779,173 @@ int main(int argc, char** argv) {
         std::puts("FAIL: Boxer did not retain original combat and Cruise timing");
         return 1;
     }
-    boss.Reset({0.0f, config.boss.hoverHeight, 34.5f});
-    boss.BeginBehavior(BossMode::NeedleCombo);
-    std::array<Vector3, 3> needleWindupStart{};
-    std::array<Vector3, 3> needleWindupMiddle{};
-    for (int step = 0; step < 38; ++step) {
-        boss.Update(kStep, player);
-        const BossVisualPose pose = boss.GetVisualPose();
-        if (step == 0) {
-            for (std::size_t index = 0; index < 3; ++index) {
-                needleWindupStart[index] =
-                    pose.cones[index].rootTranslation;
+    BossCombatConfig transitionConfig = config.boss;
+    transitionConfig.idleDecisionInterval = 100.0f;
+    transitionConfig.idleMoveSpeed = 0.0f;
+    transitionConfig.crystalSpikeInitialDelay = 100.0f;
+    transitionConfig.crystalCubeInitialDelay = 100.0f;
+    const Vector3 rightOfForward{0.1f, 1.7f, 0.0f};
+    const Vector3 leftOfForward{-0.1f, 1.7f, 0.0f};
+    BattleBoss transitionBoss(transitionConfig);
+    transitionBoss.Reset({0.0f, transitionConfig.hoverHeight, 34.5f});
+    transitionBoss.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 90; ++step)
+        transitionBoss.Update(kStep, rightOfForward);
+    const BossVisualPose needleEntryPose = transitionBoss.GetVisualPose();
+    transitionBoss.BeginBehavior(BossMode::NeedleCombo);
+    if (!nearAngle(transitionBoss.GetVisualPose().rootRotation.y,
+            needleEntryPose.rootRotation.y) ||
+        !near(transitionBoss.GetVisualPose().cones[0].translation.x,
+            needleEntryPose.cones[0].translation.x)) {
+        std::puts("FAIL: Needle Combo snapped when its windup began");
+        return 1;
+    }
+    transitionBoss.Update(kStep, leftOfForward);
+    const BossVisualPose firstNeedleTick = transitionBoss.GetVisualPose();
+    const BossVisualPose firstNeedleDrawStart =
+        transitionBoss.GetInterpolatedVisualPose(0.0f);
+    const BossVisualPose firstNeedleDrawEnd =
+        transitionBoss.GetInterpolatedVisualPose(1.0f);
+    if (!nearAngle(firstNeedleDrawStart.rootRotation.y,
+            needleEntryPose.rootRotation.y) ||
+        !nearAngle(firstNeedleDrawEnd.rootRotation.y,
+            firstNeedleTick.rootRotation.y) ||
+        !near(firstNeedleDrawStart.cones[0].translation.x,
+            needleEntryPose.cones[0].translation.x) ||
+        !near(firstNeedleDrawEnd.cones[0].translation.x,
+            firstNeedleTick.cones[0].translation.x)) {
+        std::puts("FAIL: Needle Combo draw interpolation skipped its entrance pose");
+        return 1;
+    }
+    for (int step = 1; step < 19; ++step)
+        transitionBoss.Update(kStep, leftOfForward);
+    const BossVisualPose needleMidPose = transitionBoss.GetVisualPose();
+    if (std::abs(std::remainder(needleMidPose.rootRotation.y -
+            needleEntryPose.rootRotation.y,
+            2.0f * std::numbers::pi_v<float>)) > 0.02f ||
+        needleMidPose.cones[0].rootTranslation.z <=
+            needleEntryPose.cones[0].rootTranslation.z) {
+        std::puts("FAIL: Needle Combo windup took the long turn or skipped its midpoint");
+        return 1;
+    }
+    for (int step = 19; step < 39; ++step)
+        transitionBoss.Update(kStep, leftOfForward);
+    const float leftFacing = std::atan2(-0.1f, -34.5f) +
+        std::numbers::pi_v<float>;
+    if (!nearAngle(transitionBoss.GetVisualPose().rootRotation.y,
+            leftFacing)) {
+        std::puts("FAIL: Needle Combo windup did not reach its target facing");
+        return 1;
+    }
+    transitionBoss.Reset({0.0f, transitionConfig.hoverHeight, 34.5f});
+    transitionBoss.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 90; ++step)
+        transitionBoss.Update(kStep, rightOfForward);
+    transitionBoss.BeginBehavior(BossMode::Charge);
+    transitionBoss.Update(kStep, leftOfForward);
+    const float barrageYawBefore =
+        transitionBoss.GetVisualPose().rootRotation.y;
+    transitionBoss.BeginBehavior(BossMode::FullBarrage);
+    if (!nearAngle(transitionBoss.GetVisualPose().rootRotation.y,
+            barrageYawBefore)) {
+        std::puts("FAIL: Full Barrage snapped its facing on entry");
+        return 1;
+    }
+    for (int step = 0; step < 19; ++step)
+        transitionBoss.Update(kStep, leftOfForward);
+    if (std::abs(std::remainder(
+            transitionBoss.GetVisualPose().rootRotation.y -
+                barrageYawBefore,
+            2.0f * std::numbers::pi_v<float>)) > 0.02f) {
+        std::puts("FAIL: Full Barrage entrance took the long turn");
+        return 1;
+    }
+    BattleBoss interruptedNeedle(transitionConfig);
+    interruptedNeedle.Reset({0.0f, transitionConfig.hoverHeight, 34.5f});
+    interruptedNeedle.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 90; ++step)
+        interruptedNeedle.Update(kStep, rightOfForward);
+    interruptedNeedle.BeginBehavior(BossMode::NeedleCombo);
+    for (int step = 0; step < 20; ++step)
+        interruptedNeedle.Update(kStep, leftOfForward);
+    const BossVisualPose interruptedPose = interruptedNeedle.GetVisualPose();
+    interruptedNeedle.BeginBehavior(BossMode::FullBarrage);
+    const BossVisualPose interruptedBarrage = interruptedNeedle.GetVisualPose();
+    if (!nearAngle(interruptedBarrage.rootRotation.y,
+            interruptedPose.rootRotation.y) ||
+        !near(interruptedBarrage.cones[0].rootTranslation.z,
+            interruptedPose.cones[0].rootTranslation.z) ||
+        !nearAngle(interruptedBarrage.cones[0].rotation.y,
+            interruptedPose.cones[0].rotation.y)) {
+        std::puts("FAIL: Full Barrage interrupted Needle Combo with a pose snap");
+        return 1;
+    }
+    const auto poseAfterTwentyTicks = [&](BossMode mode, int renderFps) {
+        BattleBoss sample(transitionConfig);
+        sample.Reset({0.0f, transitionConfig.hoverHeight, 34.5f});
+        sample.BeginBehavior(BossMode::Idle);
+        for (int step = 0; step < 90; ++step)
+            sample.Update(kStep, rightOfForward);
+        sample.BeginBehavior(mode);
+        double accumulator = 0.0;
+        int ticks = 0;
+        while (ticks < 20) {
+            accumulator += 1.0 / renderFps;
+            while (accumulator + 0.00000001 >= 1.0 / 60.0 &&
+                    ticks < 20) {
+                sample.Update(kStep, leftOfForward);
+                accumulator -= 1.0 / 60.0;
+                ++ticks;
             }
         }
-        if (step == 18) {
-            for (std::size_t index = 0; index < 3; ++index)
-                needleWindupMiddle[index] = pose.cones[index].rootTranslation;
+        return sample.GetVisualPose();
+    };
+    for (BossMode mode : {BossMode::NeedleCombo,
+            BossMode::FullBarrage}) {
+        const BossVisualPose reference = poseAfterTwentyTicks(mode, 60);
+        for (int fps : {30, 120}) {
+            const BossVisualPose compared = poseAfterTwentyTicks(mode, fps);
+            if (!nearAngle(compared.rootRotation.x,
+                    reference.rootRotation.x) ||
+                !nearAngle(compared.rootRotation.y,
+                    reference.rootRotation.y) ||
+                !near(compared.cones[0].rootTranslation.z,
+                    reference.cones[0].rootTranslation.z) ||
+                !nearAngle(compared.cones[0].rotation.y,
+                    reference.cones[0].rotation.y)) {
+                std::puts("FAIL: Boss action pose changed with render FPS");
+                return 1;
+            }
         }
-        if (step == 37) {
+    }
+    boss.Reset({0.0f, config.boss.hoverHeight, 34.5f});
+    boss.BeginBehavior(BossMode::NeedleCombo);
+    const BossVisualPose needleWindupEntry = boss.GetVisualPose();
+    for (int step = 0; step < 38; ++step) {
+        boss.Update(kStep, player);
+        if (step == 0 || step == 18 || step == 37) {
+            const BossVisualPose pose = boss.GetVisualPose();
+            const float progress = std::clamp((step + 1) * kStep /
+                config.boss.needleWindupDuration, 0.0f, 1.0f);
             for (std::size_t index = 0; index < 3; ++index) {
-                const Vector3& current = pose.cones[index].rootTranslation;
-                const Vector3& start = needleWindupStart[index];
-                const float distance = std::sqrt(
-                    (current.x - start.x) * (current.x - start.x) +
-                    (current.y - start.y) * (current.y - start.y) +
-                    (current.z - start.z) * (current.z - start.z));
-                if (distance < 2.9f || distance > 3.2f) {
-                    std::puts("FAIL: Needle Combo three-cone pullback pose");
-                    return 1;
-                }
-                const Vector3& middle = needleWindupMiddle[index];
-                const float middleDistance = std::hypot(
-                    middle.x - start.x, middle.y - start.y,
-                    middle.z - start.z);
-                if (middleDistance < 1.4f || middleDistance > 1.8f) {
-                    std::puts("FAIL: Needle Combo pullback midpoint");
+                const Vector3 finalRoot{index == 0 ? 2.10f :
+                        index == 1 ? -2.10f : 0.0f,
+                    index == 2 ? -2.10f : 1.20f,
+                    2.50f + config.boss.needlePullbackDistance};
+                const Vector3& start =
+                    needleWindupEntry.cones[index].rootTranslation;
+                const Vector3& current =
+                    pose.cones[index].rootTranslation;
+                if (std::abs(current.x -
+                        (start.x + (finalRoot.x - start.x) * progress)) >
+                        0.005f ||
+                    std::abs(current.y -
+                        (start.y + (finalRoot.y - start.y) * progress)) >
+                        0.005f ||
+                    std::abs(current.z -
+                        (start.z + (finalRoot.z - start.z) * progress)) >
+                        0.005f) {
+                    std::puts("FAIL: Needle Combo entrance did not blend into pullback");
                     return 1;
                 }
             }
@@ -957,13 +1090,46 @@ int main(int argc, char** argv) {
     int needleCueCount = 0;
     Vector3 previousStrikeTip{};
     std::uint64_t previousStrikeId = 0;
-    for (int step = 0; step < 180; ++step) {
+    bool snappedToChargeForm = false;
+    bool heldChargeFormUntilIdle = true;
+    bool beganNormalIdleBlend = false;
+    bool enteredChargeForm = false;
+    int chargeFormTicks = 0;
+    for (int step = 0; step < 300 &&
+            boss.GetMode() == BossMode::NeedleCombo; ++step) {
         const BossVisualPose previousPose = boss.GetVisualPose();
         const auto events = boss.Update(kStep, player);
         needleCueCount += boss.DidBeginStrikeThisStep() ? 1 : 0;
         const BossVisualPose currentPose = boss.GetVisualPose();
         const bool enteredImpact = HasAttack(events,
             BossAttackType::NeedleImpact);
+        if (!enteredChargeForm && needleIdCount == 3 &&
+            boss.GetNeedlePose() == BossNeedlePose::ChargeForm) {
+            enteredChargeForm = true;
+            const BossVisualPose drawStart =
+                boss.GetInterpolatedVisualPose(0.0f);
+            snappedToChargeForm =
+                std::abs(currentPose.cones[2].rootTranslation.z) < 0.002f &&
+                std::abs(currentPose.coreRotation.x -
+                    std::numbers::pi_v<float> * 0.5f) < 0.002f &&
+                std::abs(drawStart.cones[2].rootTranslation.z) < 0.002f &&
+                std::abs(drawStart.coreRotation.x -
+                    std::numbers::pi_v<float> * 0.5f) < 0.002f;
+        }
+        if (enteredChargeForm && boss.GetMode() == BossMode::NeedleCombo) {
+            ++chargeFormTicks;
+            heldChargeFormUntilIdle &=
+                boss.GetNeedlePose() == BossNeedlePose::ChargeForm &&
+                std::abs(currentPose.cones[2].rootTranslation.z) < 0.002f &&
+                std::abs(currentPose.coreRotation.x -
+                    std::numbers::pi_v<float> * 0.5f) < 0.002f;
+        }
+        if (enteredChargeForm && boss.GetMode() == BossMode::Idle) {
+            const float idleRotation = currentPose.cones[0].rotation.x;
+            beganNormalIdleBlend =
+                boss.GetNeedlePose() == BossNeedlePose::Spread &&
+                idleRotation > 0.001f && idleRotation < 0.30f;
+        }
         if (enteredImpact && !needleImpact) {
             const Vector3 expectedImpact{boss.GetPosition().x,
                 boss.GetPosition().y,
@@ -1036,10 +1202,7 @@ int main(int argc, char** argv) {
                         std::hypot(event.position.x - expectedTip.x,
                             event.position.y - expectedTip.y,
                             event.position.z - expectedTip.z);
-                    // The final strike changes to ChargeImpact before rendering.
-                    const bool returnedToBasePose =
-                        boss.GetNeedlePose() == BossNeedlePose::ChargeForm;
-                    if (!enteredImpact && !returnedToBasePose) {
+                    if (!enteredImpact) {
                         needleTipMatchedPose &= tipDifference < 0.002f;
                     }
                     needleSweepStayedContinuous &= std::hypot(
@@ -1069,6 +1232,10 @@ int main(int argc, char** argv) {
         }
     }
     if (!needleHit || !needleReachedPlayer || !needleImpact ||
+        !snappedToChargeForm || !heldChargeFormUntilIdle ||
+        !beganNormalIdleBlend || chargeFormTicks < 120 ||
+        boss.GetMode() != BossMode::Idle ||
+        std::abs(boss.GetVisualPose().cones[2].rootTranslation.z) > 0.001f ||
         !needleImpactStartedAfterStrike || !needleImpactMatchedTarget ||
         !needleImpactMatchedFacing ||
         !needleTipMatchedPose || !needleSweepStayedContinuous ||
@@ -1076,8 +1243,11 @@ int main(int argc, char** argv) {
         !std::all_of(needlePartMoved.begin(),
             needlePartMoved.end(), [](bool moved) { return moved; }) ||
         needleIds[0] == needleIds[1] || needleIds[1] == needleIds[2]) {
-        std::printf("FAIL: Needle Combo windows hit=%d reached=%d impact=%d impactOrder=%d impactTarget=%d pose=%d sweep=%d ids=%d parts=%d%d%d\n",
+        std::printf("FAIL: Needle Combo windows hit=%d reached=%d impact=%d snap=%d held=%d blend=%d holdTicks=%d idle=%d impactOrder=%d impactTarget=%d pose=%d sweep=%d ids=%d parts=%d%d%d\n",
             needleHit, needleReachedPlayer, needleImpact,
+            snappedToChargeForm, heldChargeFormUntilIdle,
+            beganNormalIdleBlend, chargeFormTicks,
+            boss.GetMode() == BossMode::Idle,
             needleImpactStartedAfterStrike, needleImpactMatchedTarget,
             needleTipMatchedPose, needleSweepStayedContinuous,
             needleIdCount, needlePartMoved[0], needlePartMoved[1],
@@ -1110,13 +1280,31 @@ int main(int argc, char** argv) {
         std::puts("FAIL: canceled Needle Combo left a detached cone in the render pose");
         return 1;
     }
+    const BossVisualPose barrageEntryPose = boss.GetVisualPose();
     boss.BeginBehavior(BossMode::FullBarrage);
+    const BossVisualPose barrageStartPose = boss.GetVisualPose();
+    if (!nearAngle(barrageStartPose.rootRotation.y,
+            barrageEntryPose.rootRotation.y) ||
+        !nearAngle(barrageStartPose.rootRotation.x,
+            barrageEntryPose.rootRotation.x) ||
+        !near(barrageStartPose.cones[0].translation.x,
+            barrageEntryPose.cones[0].translation.x)) {
+        std::puts("FAIL: Full Barrage snapped when its entrance began");
+        return 1;
+    }
     int crystalShots = 0;
     bool turnedUpBeforeAscent = false;
     bool turnedDownBeforeFiring = false;
     bool spreadBeforeFiring = false;
     bool firedAboveDeployment = false;
     bool chargeFormAfterFiring = false;
+    bool barrageEntranceMidpoint = false;
+    bool barrageEntranceEnd = false;
+    bool barrageExitMidpoint = false;
+    bool barrageExitEnd = false;
+    bool barrageExitStarted = false;
+    int barrageExitTicks = 0;
+    float barrageExitStartCore = 0.0f;
     for (int step = 0; step < 600; ++step) {
         for (const BossAttackEvent& event : boss.Update(kStep, player)) {
             if (event.type == BossAttackType::CrystalSpike ||
@@ -1127,6 +1315,46 @@ int main(int argc, char** argv) {
             }
         }
         const BossVisualPose pose = boss.GetVisualPose();
+        if (step == 18) {
+            const float progress = (step + 1) * kStep /
+                config.boss.barrageTurnUpDuration;
+            barrageEntranceMidpoint = std::abs(pose.rootRotation.x -
+                    std::numbers::pi_v<float> * 0.5f * progress) <
+                    0.005f &&
+                std::abs(pose.cones[0].translation.x -
+                    (barrageEntryPose.cones[0].translation.x +
+                        (1.0f - barrageEntryPose.cones[0].translation.x) *
+                        progress)) < 0.005f;
+        }
+        if (step == 38) {
+            barrageEntranceEnd =
+                std::abs(pose.rootRotation.x -
+                    std::numbers::pi_v<float> * 0.5f) < 0.005f &&
+                std::abs(pose.cones[0].translation.x - 1.0f) < 0.005f;
+        }
+        if (!barrageExitStarted &&
+            boss.GetMode() == BossMode::FullBarrage &&
+            boss.GetNeedlePose() == BossNeedlePose::ChargeForm &&
+            crystalShots == 10) {
+            barrageExitStarted = true;
+            barrageExitStartCore = pose.coreRotation.x;
+        } else if (barrageExitStarted &&
+            boss.GetMode() == BossMode::FullBarrage) {
+            ++barrageExitTicks;
+            if (barrageExitTicks == 16) {
+                const float progress = barrageExitTicks * kStep /
+                    config.boss.barrageChargeTransitionDuration;
+                barrageExitMidpoint = std::abs(pose.coreRotation.x -
+                    (barrageExitStartCore +
+                        (std::numbers::pi_v<float> * 0.5f -
+                            barrageExitStartCore) * progress)) < 0.005f;
+            }
+        } else if (barrageExitStarted &&
+            boss.GetMode() != BossMode::FullBarrage) {
+            barrageExitEnd =
+                std::abs(pose.coreRotation.x -
+                    std::numbers::pi_v<float> * 0.5f) < 0.005f;
+        }
         turnedUpBeforeAscent |= crystalShots == 0 &&
             pose.rootRotation.x > 0.5f &&
             boss.GetPosition().y == config.boss.hoverHeight;
@@ -1147,7 +1375,8 @@ int main(int argc, char** argv) {
     if (crystalShots != 10 || consumedSlots != 10 ||
         !turnedUpBeforeAscent || !turnedDownBeforeFiring ||
         !spreadBeforeFiring || firedAboveDeployment ||
-        !chargeFormAfterFiring) {
+        !chargeFormAfterFiring || !barrageEntranceMidpoint ||
+        !barrageEntranceEnd || !barrageExitMidpoint || !barrageExitEnd) {
         std::puts("FAIL: final barrage ascent, dive, firing and pose sequence");
         return 1;
     }
@@ -1341,6 +1570,168 @@ int main(int argc, char** argv) {
     if (cubeShots != 2) {
         std::puts("FAIL: remote Cube launch sequence stopped early");
         return 1;
+    }
+    BossCombatConfig scheduleConfig = config.boss;
+    scheduleConfig.idleDecisionInterval = 100.0f;
+    scheduleConfig.crystalSpikeInitialDelay = 0.05f;
+    scheduleConfig.crystalCubeInitialDelay = 0.10f;
+    scheduleConfig.crystalSpikeInterval = 100.0f;
+    scheduleConfig.crystalCubeInterval = 100.0f;
+    scheduleConfig.crystalExitWorldY = 8.0f;
+    for (const BossMode mode : {BossMode::Idle, BossMode::Boxer, BossMode::Charge,
+            BossMode::SpreadCounter}) {
+        BattleBoss scheduledBoss(scheduleConfig);
+        scheduledBoss.Reset({0.0f, scheduleConfig.hoverHeight, 20.0f});
+        scheduledBoss.BeginBehavior(mode);
+        int startedInMode = 0;
+        int spikeShots = 0;
+        int cubeShotsInMode = 0;
+        for (int step = 0; step < 45; ++step) {
+            const BossMode modeBeforeUpdate = scheduledBoss.GetMode();
+            const auto events = scheduledBoss.Update(kStep, distantPlayer);
+            if (modeBeforeUpdate == mode &&
+                scheduledBoss.DidBeginCrystalLaunchThisStep()) {
+                ++startedInMode;
+            }
+            for (const BossAttackEvent& event : events) {
+                spikeShots += event.type == BossAttackType::CrystalSpike;
+                cubeShotsInMode += event.type == BossAttackType::CrystalCube;
+            }
+        }
+        if (startedInMode != 2 || spikeShots != 1 ||
+            cubeShotsInMode != 1) {
+            std::printf("FAIL: regular crystals in Boss mode %d: starts=%d spike=%d cube=%d\n",
+                static_cast<int>(mode), startedInMode, spikeShots,
+                cubeShotsInMode);
+            return 1;
+        }
+    }
+    BossCombatConfig pausedCrystalConfig = scheduleConfig;
+    pausedCrystalConfig.crystalSpikeInitialDelay = 0.35f;
+    pausedCrystalConfig.crystalCubeInitialDelay = 0.35f;
+    BossCombatConfig risingCrystalConfig = scheduleConfig;
+    risingCrystalConfig.crystalExitWorldY = config.boss.crystalExitWorldY;
+    for (const BossMode pausedMode : {BossMode::Cruise,
+            BossMode::NeedleCombo}) {
+        BattleBoss pausedCrystalBoss(pausedCrystalConfig);
+        pausedCrystalBoss.Reset({0.0f, pausedCrystalConfig.hoverHeight, 20.0f});
+        pausedCrystalBoss.BeginBehavior(BossMode::Idle);
+        for (int step = 0; step < 6; ++step)
+            pausedCrystalBoss.Update(kStep, distantPlayer);
+        pausedCrystalBoss.BeginBehavior(pausedMode);
+        for (int step = 0; step < 30; ++step) {
+            const auto events = pausedCrystalBoss.Update(kStep, distantPlayer);
+            if (pausedCrystalBoss.GetMode() != pausedMode ||
+                pausedCrystalBoss.DidBeginCrystalLaunchThisStep() ||
+                HasAttack(events, BossAttackType::CrystalSpike) ||
+                HasAttack(events, BossAttackType::CrystalCube)) {
+                std::printf("FAIL: Boss mode %d started a regular crystal launch\n",
+                    static_cast<int>(pausedMode));
+                return 1;
+            }
+        }
+        pausedCrystalBoss.BeginBehavior(BossMode::Idle);
+        for (int step = 0; step < 12; ++step) {
+            pausedCrystalBoss.Update(kStep, distantPlayer);
+            if (pausedCrystalBoss.DidBeginCrystalLaunchThisStep()) {
+                std::puts("FAIL: paused crystal timer caught up immediately");
+                return 1;
+            }
+        }
+        bool resumedCrystalLaunch = false;
+        for (int step = 0; step < 10; ++step) {
+            pausedCrystalBoss.Update(kStep, distantPlayer);
+            resumedCrystalLaunch |= pausedCrystalBoss.DidBeginCrystalLaunchThisStep();
+        }
+        if (!resumedCrystalLaunch) {
+            std::printf("FAIL: regular crystal timer did not resume after Boss mode %d\n",
+                static_cast<int>(pausedMode));
+            return 1;
+        }
+        BattleBoss risingCrystalBoss(risingCrystalConfig);
+        risingCrystalBoss.Reset({0.0f, risingCrystalConfig.hoverHeight, 20.0f});
+        risingCrystalBoss.BeginBehavior(BossMode::Idle);
+        bool beganRising = false;
+        for (int step = 0; step < 6; ++step) {
+            risingCrystalBoss.Update(kStep, distantPlayer);
+            beganRising |= risingCrystalBoss.DidBeginCrystalLaunchThisStep();
+        }
+        risingCrystalBoss.BeginBehavior(pausedMode);
+        int completedWhilePaused = 0;
+        for (int step = 0; step < 60; ++step) {
+            const BossMode modeBeforeUpdate = risingCrystalBoss.GetMode();
+            for (const BossAttackEvent& event :
+                    risingCrystalBoss.Update(kStep, distantPlayer)) {
+                if (modeBeforeUpdate == pausedMode &&
+                    event.type == BossAttackType::CrystalSpike)
+                    ++completedWhilePaused;
+            }
+        }
+        if (!beganRising || completedWhilePaused != 1) {
+            std::printf("FAIL: an already rising crystal did not finish during Boss mode %d\n",
+                static_cast<int>(pausedMode));
+            return 1;
+        }
+    }
+    const auto replayCrystalCadence = [&](int renderFps) {
+        BossCombatConfig cadenceConfig = scheduleConfig;
+        cadenceConfig.crystalSpikeInitialDelay = 0.15f;
+        cadenceConfig.crystalCubeInitialDelay = 0.30f;
+        cadenceConfig.crystalSpikeInterval = 0.60f;
+        cadenceConfig.crystalCubeInterval = 0.90f;
+        BattleBoss cadenceBoss(cadenceConfig);
+        cadenceBoss.Reset({0.0f, cadenceConfig.hoverHeight, 20.0f});
+        cadenceBoss.BeginBehavior(BossMode::Idle);
+        std::vector<std::pair<int, BossAttackType>> shots;
+        int accumulatedTicks = 0;
+        int tick = 0;
+        for (int frame = 0; frame < renderFps * 6; ++frame) {
+            accumulatedTicks += 60;
+            while (accumulatedTicks >= renderFps) {
+                accumulatedTicks -= renderFps;
+                if (tick == 30) cadenceBoss.BeginBehavior(BossMode::SpreadCounter);
+                if (tick == 150) cadenceBoss.BeginBehavior(BossMode::NeedleCombo);
+                if (tick == 180) cadenceBoss.BeginBehavior(BossMode::Charge);
+                if (tick == 240) cadenceBoss.BeginBehavior(BossMode::Cruise);
+                if (tick == 300) cadenceBoss.BeginBehavior(BossMode::Idle);
+                for (const BossAttackEvent& event :
+                        cadenceBoss.Update(kStep, distantPlayer)) {
+                    if (event.type == BossAttackType::CrystalSpike ||
+                        event.type == BossAttackType::CrystalCube)
+                        shots.emplace_back(tick, event.type);
+                }
+                ++tick;
+            }
+        }
+        return shots;
+    };
+    const auto shotsAt30 = replayCrystalCadence(30);
+    const auto shotsAt60 = replayCrystalCadence(60);
+    const auto shotsAt120 = replayCrystalCadence(120);
+    const int spikeCount = static_cast<int>(std::count_if(shotsAt60.begin(),
+        shotsAt60.end(), [](const auto& shot) {
+            return shot.second == BossAttackType::CrystalSpike;
+        }));
+    const int cubeCount = static_cast<int>(shotsAt60.size()) - spikeCount;
+    if (shotsAt30 != shotsAt60 || shotsAt120 != shotsAt60 ||
+        spikeCount < 3 || cubeCount < 2) {
+        std::printf("FAIL: regular crystal cadence depends on render FPS or stopped: spike=%d cube=%d\n",
+            spikeCount, cubeCount);
+        return 1;
+    }
+    BattleBoss resetCrystalBoss(scheduleConfig);
+    resetCrystalBoss.Reset({0.0f, scheduleConfig.hoverHeight, 20.0f});
+    resetCrystalBoss.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 6; ++step)
+        resetCrystalBoss.Update(kStep, distantPlayer);
+    resetCrystalBoss.Reset({0.0f, scheduleConfig.hoverHeight, 20.0f});
+    resetCrystalBoss.BeginBehavior(BossMode::Idle);
+    for (int step = 0; step < 2; ++step) {
+        resetCrystalBoss.Update(kStep, distantPlayer);
+        if (resetCrystalBoss.DidBeginCrystalLaunchThisStep()) {
+            std::puts("FAIL: Boss reset retained an elapsed crystal timer");
+            return 1;
+        }
     }
     boss.Reset({0.0f, config.boss.hoverHeight, 20.0f});
     boss.BeginBehavior(BossMode::SpreadCounter);

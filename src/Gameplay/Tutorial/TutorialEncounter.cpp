@@ -99,7 +99,8 @@ void TutorialEncounter::UpdateBeforePlayer(float seconds,
     if (step_ != TutorialStep::Defense) return;
     if (missileActive_) {
         MoveTrainingMissile(seconds, player);
-    } else if (tutorial.IsAwaitingInput()) {
+    } else if (tutorial.IsAwaitingInput() &&
+        tutorial.IsDefenseInstructionComplete()) {
         defenseSpawnRemaining_ = std::max(0.0f,
             defenseSpawnRemaining_ - seconds);
         if (defenseSpawnRemaining_ <= 0.0f) {

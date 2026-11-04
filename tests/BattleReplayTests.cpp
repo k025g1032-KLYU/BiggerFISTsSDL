@@ -112,6 +112,49 @@ bool VerifyDefensePresentationReset(BattleCombatConfig combat) {
         FindModelById(presenter.GetScene(), "defense_generator")->scaleAxes.x == 1.0f;
 }
 
+bool VerifyChargeFlameStopsOnDefeat(const BattleCombatConfig& combat) {
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Practice, player, {}, combat);
+    BattleAssetCatalog assets;
+    assets.Add("charge_unit", ModelInstance{});
+    assets.Add("flame", ModelInstance{});
+    FirstPersonScenePresenter presenter(ModelScene{});
+    const auto spawn = [&] {
+        GameInput input{};
+        input.practiceCommand = PracticeCommand::ChargeUnit;
+        session.Update(kStep, input, 0.0f, 0.0f);
+    };
+    const auto waitForFlame = [&] {
+        for (int tick = 0; tick < 1200; ++tick) {
+            for (const BattleEnemy& enemy : session.GetEnemies()) {
+                if (enemy.type != BattleEnemyType::ChargeUnit ||
+                    enemy.defeated ||
+                    enemy.chargeState != BattleEnemy::ChargeState::Charging)
+                    continue;
+                presenter.SyncBattle(session, assets);
+                if (FindModelById(presenter.GetScene(),
+                        "battle_" + enemy.id + "_flame"))
+                    return enemy.id;
+            }
+            session.Update(kStep, {}, 0.0f, 0.0f);
+        }
+        return std::string{};
+    };
+    spawn();
+    const std::string firstId = waitForFlame();
+    if (firstId.empty() || !session.ApplyTargetDamage(firstId, 1))
+        return false;
+    presenter.SyncBattle(session, assets);
+    if (!FindModelById(presenter.GetScene(), "battle_" + firstId) ||
+        FindModelById(presenter.GetScene(),
+            "battle_" + firstId + "_flame"))
+        return false;
+    session.Reset();
+    spawn();
+    return !waitForFlame().empty();
+}
+
 bool VerifyTutorialIntroPresentation() {
     FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{});
@@ -120,15 +163,17 @@ bool VerifyTutorialIntroPresentation() {
         player.GetPlayer().GetBodyYaw() != 0.0f) return false;
     TutorialIntroPresentation intro;
     intro.Start();
-    for (int tick = 0; tick < TutorialIntroPresentation::kRadioBeepTicks; ++tick)
+    for (int tick = 0; tick <
+            TutorialIntroPresentation::kBaseVoiceStartTick + 24; ++tick)
         intro.Update();
-    for (int tick = 0; tick < 24; ++tick) intro.Update();
     player.SetTutorialBaseBriefingProgress(intro.GetBaseFacingProgress());
     const Vector3 halfway = player.GetCamera().GetTarget();
     if (halfway.x <= player.GetCamera().GetPosition().x ||
         std::abs(halfway.z - player.GetCamera().GetPosition().z) > 0.0001f)
         return false;
-    for (int tick = 24; tick < 48; ++tick) intro.Update();
+    for (int tick = TutorialIntroPresentation::kBaseVoiceStartTick + 24;
+            tick < TutorialIntroPresentation::kBaseTurnEndTick; ++tick)
+        intro.Update();
     player.SetTutorialBaseBriefingProgress(intro.GetBaseFacingProgress());
     if (player.GetCamera().GetTarget().z >= player.GetCamera().GetPosition().z ||
         player.GetPlayer().GetBodyYaw() != 0.0f) return false;
@@ -152,7 +197,7 @@ bool VerifyTutorialIntroPresentation() {
     if (!rising || !shield || std::abs(rising->position.y + 1.35f) > 0.0001f ||
         shield->opacity != 0.0f) return false;
     for (int tick = 0; tick <
-            TutorialIntroPresentation::kRadioBeepTicks + 170; ++tick)
+            TutorialIntroPresentation::kRiseEndTick + 60; ++tick)
         intro.Update();
     presenter.Sync(player);
     presenter.SyncTutorial(player, assets, false);
@@ -970,6 +1015,10 @@ int main(int argc, char** argv) {
     }
     if (!VerifyDefensePresentationReset(combat)) {
         std::puts("FAIL: destroyed defense visuals leaked into the next Tutorial or reset");
+        return 1;
+    }
+    if (!VerifyChargeFlameStopsOnDefeat(combat)) {
+        std::puts("FAIL: ChargeUnit flame did not stop on defeat or return after reset");
         return 1;
     }
     if (!VerifyTutorialIntroPresentation()) {

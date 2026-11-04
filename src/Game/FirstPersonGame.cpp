@@ -96,6 +96,22 @@ bool FirstPersonGame::RemoveTarget(std::string_view id) {
     return true;
 }
 
+bool FirstPersonGame::ApplyUltimateTargetHit(std::string_view id) {
+    const auto target = std::find_if(targets_.begin(), targets_.end(),
+        [&](const FirstPersonTarget& item) { return item.id == id; });
+    if (target == targets_.end() || target->hitPoints <= 0 ||
+        target->displayKind != TargetDisplayKind::Static) {
+        return false;
+    }
+    target->hitPoints = std::max(0, target->hitPoints - FirstPersonTuning::kPunchDamage);
+    events_.ultimateTargetHits.push_back(target->id);
+    if (target->hitPoints == 0) {
+        events_.targetDestroyed = true;
+        events_.destroyedTargetIds.push_back(target->id);
+    }
+    return true;
+}
+
 void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
     float mouseDeltaX, float mouseDeltaY, bool deferTargetHits) {
     if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0) {

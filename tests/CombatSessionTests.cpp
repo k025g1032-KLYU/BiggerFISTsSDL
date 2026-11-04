@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -146,6 +147,89 @@ bool CheckBossBodyAndTarget(BattleCombatConfig combat) {
             std::abs(target->position.z - position.z) > 0.001f) return false;
     }
     return approached;
+}
+
+bool CheckPracticeUltimateTargets(BattleCombatConfig combat) {
+    PlayerCombatConfig playerCombat{};
+    playerCombat.ultimateSpeed = 1500.0f;
+    playerCombat.ultimateRadius = 1.0f;
+    const std::vector<FirstPersonTarget> targets{
+        {"target_practice_near", {0.0f, 4.55f, 8.0f}},
+        {"target_practice_far", {0.0f, 4.55f, 16.0f}},
+        {"target_practice_off_route", {6.0f, 4.55f, 8.0f}},
+        {"target_practice_projectile", {0.0f, 4.55f, 12.0f}, 1,
+            {}, false, 1.25f, 1.0f, TargetDisplayKind::Projectile}
+    };
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        targets, playerCombat);
+    CombatSession session(BattlePreviewKind::Practice, player, {}, combat);
+    GameInput charge{};
+    charge.leftMouseDown = charge.rightMouseDown = true;
+    for (int tick = 0; tick < 400 &&
+            player.GetUltimateState() != UltimateState::Ready; ++tick) {
+        session.Update(kStep, charge, 0.0f, 0.0f);
+    }
+    if (player.GetUltimateState() != UltimateState::Ready) return false;
+    session.Update(kStep, {}, 0.0f, 0.0f);
+    if (!player.GetEvents().ultimateLaunched) return false;
+    session.Update(kStep, {}, 0.0f, 0.0f);
+    const auto& events = player.GetEvents();
+    const auto& updated = player.GetTargets();
+    const auto audioEvents = BuildPlayerAudioEvents(events, updated, true);
+    const auto hitPoints = [&](std::string_view id) {
+        const auto found = std::find_if(updated.begin(), updated.end(),
+            [&](const FirstPersonTarget& target) { return target.id == id; });
+        return found == updated.end() ? -1 : found->hitPoints;
+    };
+    if (hitPoints("target_practice_near") != 0 ||
+        hitPoints("target_practice_far") != 0 ||
+        hitPoints("target_practice_off_route") != 1 ||
+        hitPoints("target_practice_projectile") != 1 ||
+        events.ultimateTargetHits.size() != 2 ||
+        events.destroyedTargetIds.size() != 2 ||
+        std::count(audioEvents.begin(), audioEvents.end(),
+            BattleFeedbackEvent::RocketImpact) != 2) return false;
+    session.Update(kStep, {}, 0.0f, 0.0f);
+    if (!player.GetEvents().ultimateTargetHits.empty()) return false;
+    GameInput reset{};
+    reset.resetTarget.pressed = true;
+    player.Update(kStep, reset, 0.0f, 0.0f);
+    session.Reset();
+    return hitPoints("target_practice_near") == 1 &&
+        hitPoints("target_practice_far") == 1;
+}
+
+bool CheckTutorialPracticeTargetLayout(BattleCombatConfig combat) {
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession session(BattlePreviewKind::Practice, player, {}, combat);
+    const std::vector<Vector3> positions{
+        {-4.0f, 4.55f, 8.0f}, {4.0f, 4.55f, 8.0f},
+        {-8.0f, 4.55f, 16.0f}, {8.0f, 4.55f, 16.0f},
+        {-12.0f, 4.55f, 24.0f}, {12.0f, 4.55f, 24.0f}
+    };
+    for (std::size_t index = 0; index < positions.size(); ++index) {
+        if (!player.SpawnTarget({"target_tutorial_" + std::to_string(index),
+                positions[index]})) return false;
+    }
+    GameInput charge{};
+    charge.leftMouseDown = charge.rightMouseDown = true;
+    for (int tick = 0; tick < 400 &&
+            player.GetUltimateState() != UltimateState::Ready; ++tick) {
+        session.Update(kStep, charge, 0.0f, 0.0f);
+    }
+    if (player.GetUltimateState() != UltimateState::Ready) return false;
+    session.Update(kStep, {}, 0.0f, 0.0f);
+    int destroyed = 0;
+    for (int tick = 0; tick < 120; ++tick) {
+        session.Update(kStep, {}, 0.0f, 0.0f);
+        destroyed = static_cast<int>(std::count_if(player.GetTargets().begin(),
+            player.GetTargets().end(), [](const FirstPersonTarget& target) {
+                return target.hitPoints == 0;
+            }));
+        if (destroyed >= 2) break;
+    }
+    return destroyed >= 2;
 }
 
 struct CrystalSnapshot {
@@ -305,6 +389,14 @@ int main(int argc, char** argv) {
     }
     if (!CheckBossBodyAndTarget(combat)) {
         std::puts("FAIL: Boss core must block player and keep target aligned");
+        return 1;
+    }
+    if (!CheckPracticeUltimateTargets(combat)) {
+        std::puts("FAIL: input-driven Ultimate must hit practice targets once per launch");
+        return 1;
+    }
+    if (!CheckTutorialPracticeTargetLayout(combat)) {
+        std::puts("FAIL: Ultimate must hit the six-target practice layout");
         return 1;
     }
     const auto collision30 = SimulateBodyCollision(30, combat);
@@ -819,6 +911,8 @@ int main(int argc, char** argv) {
     int finalDefeatExplosions = 0;
     int defeatModeCues = 0;
     bool heldFinalExplosion = false;
+    bool finalExplosionScaleCorrect = true;
+    bool smallExplosionScaleCorrect = true;
     int finalExplosionStep = -1;
     int clearStep = -1;
     for (int step = 0; step < 300; ++step) {
@@ -832,7 +926,23 @@ int main(int argc, char** argv) {
                 heldFinalExplosion = bossSession.GetPhase() ==
                     BattlePhase::Playing &&
                     bossSession.HasActiveExplosionEffects();
+                finalExplosionScaleCorrect &= std::count_if(
+                    bossSession.GetVisualEvents().begin(),
+                    bossSession.GetVisualEvents().end(),
+                    [](const BattleVisualEvent& visual) {
+                        return visual.effect == BattleVisualEffect::Explosion &&
+                            std::abs(visual.scale - 5.7f) < 0.001f;
+                    }) == 1;
                 finalExplosionStep = step;
+            }
+            if (event == BattleFeedbackEvent::BossDefeatSmallExplosion) {
+                smallExplosionScaleCorrect &= std::any_of(
+                    bossSession.GetVisualEvents().begin(),
+                    bossSession.GetVisualEvents().end(),
+                    [](const BattleVisualEvent& visual) {
+                        return visual.effect == BattleVisualEffect::Explosion &&
+                            std::abs(visual.scale - 0.72f) < 0.001f;
+                    });
             }
             defeatModeCues +=
                 event == BattleFeedbackEvent::BossNeedlePoseChanged;
@@ -845,7 +955,8 @@ int main(int argc, char** argv) {
     }
     if (bossSession.GetPhase() != BattlePhase::Clear ||
         smallDefeatExplosions == 0 || finalDefeatExplosions != 1 ||
-        !heldFinalExplosion || finalExplosionStep < 0 ||
+        !heldFinalExplosion || !finalExplosionScaleCorrect ||
+        !smallExplosionScaleCorrect || finalExplosionStep < 0 ||
         clearStep - finalExplosionStep < 58 ||
         bossSession.HasActiveExplosionEffects() ||
         defeatModeCues != 0) {
@@ -1051,7 +1162,13 @@ int main(int argc, char** argv) {
         std::abs(defenseSession.GetDefenseWarningRemaining() - 2.0f) > 0.001f ||
         std::count(defenseSession.GetFeedbackEvents().begin(),
             defenseSession.GetFeedbackEvents().end(),
-            BattleFeedbackEvent::GeneratorDestroyed) != 1) {
+            BattleFeedbackEvent::GeneratorDestroyed) != 1 ||
+        std::count_if(defenseSession.GetVisualEvents().begin(),
+            defenseSession.GetVisualEvents().end(),
+            [](const BattleVisualEvent& visual) {
+                return visual.effect == BattleVisualEffect::Explosion &&
+                    std::abs(visual.scale - 2.025f) < 0.001f;
+            }) != 1) {
         std::puts("FAIL: generator break did not start the warning and delayed shockwave");
         return 1;
     }

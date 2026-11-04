@@ -728,6 +728,9 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
                     tutorial->HasLeftHit() ? "PASS" : "WAIT",
                     tutorial->HasRightHit() ? "PASS" : "WAIT");
                 list.Text(line, 360, 168);
+                list.Text(tutorial->GetStep() == TutorialStep::Punch
+                    ? "GAMEPAD LT / RT: PUNCH"
+                    : "GAMEPAD LB / RB: ROCKET PUNCH", 360, 190);
             } else {
                 if (tutorial->IsComplete()) {
                     list.Text("SYSTEM ALL GREEN", 360, 168);
@@ -757,23 +760,27 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
             tutorialIntro->IsCommunicationVisible()) {
             const float alpha = tutorialIntro->GetCommunicationOpacity();
             list.SetPlacement(UiPlacement::RightEdge);
-            list.Rectangle(930, 54, 330, 120,
-                {0.02f, 0.055f, 0.09f, 0.76f * alpha});
-            list.Rectangle(930, 54, 330, 2,
+            list.Rectangle(940, 54, 320, 124,
+                {0.015f, 0.035f, 0.06f, 0.88f * alpha});
+            list.Rectangle(940, 54, 3, 124,
                 {0.32f, 0.86f, 0.94f, 0.85f * alpha});
-            list.Text("MISSION CONTROL", 944, 67, 1.0f,
+            list.Text("ARSENAL CHIEF", 954, 64, 1.0f,
                 {0.68f, 0.96f, 1.0f, alpha});
-            list.Text("TEST LINK", 1150, 67, 0.8f,
+            list.Text("CONNECTED", 1140, 65, 0.8f,
                 {0.42f, 0.82f, 0.90f, alpha});
-            for (int index = 0; index < 5; ++index) {
+            for (int index = 0; index < 4; ++index) {
                 const int phase = static_cast<int>(elapsedSeconds * 12.0) + index;
-                list.Rectangle(1207 + index * 9.0f, 92 - (phase % 3) * 4.0f,
-                    5, 7 + (phase % 3) * 4.0f,
-                    {0.38f, 0.94f, 0.88f, 0.75f * alpha});
+                list.Rectangle(1218 + index * 8.0f, 78 - (phase % 3) * 3.0f,
+                    4, 5 + (phase % 3) * 3.0f,
+                    {0.38f, 0.94f, 0.88f, 0.70f * alpha});
             }
-            list.Text(tutorialIntro->GetSubtitleLine1(), 944, 112, 1.0f,
+            list.Rectangle(954, 86, 290, 1,
+                {0.54f, 0.80f, 0.86f, 0.30f * alpha});
+            list.Text(tutorialIntro->GetSubtitleLine1(), 954, 95, 1.0f,
                 {1.0f, 1.0f, 1.0f, alpha});
-            list.Text(tutorialIntro->GetSubtitleLine2(), 944, 139, 1.0f,
+            list.Text(tutorialIntro->GetSubtitleLine2(), 954, 118, 1.0f,
+                {1.0f, 1.0f, 1.0f, alpha});
+            list.Text(tutorialIntro->GetSubtitleLine3(), 954, 141, 1.0f,
                 {1.0f, 1.0f, 1.0f, alpha});
             list.SetPlacement(UiPlacement::Safe);
         }

@@ -581,6 +581,7 @@ add_test(NAME TutorialSessionTests COMMAND TutorialSessionTests)
 add_executable(TutorialIntroPresentationTests EXCLUDE_FROM_ALL
     tests/TutorialIntroPresentationTests.cpp
     src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
+    src/Gameplay/Tutorial/TutorialSession.cpp
     src/Platform/FixedStepClock.cpp
 )
 target_include_directories(TutorialIntroPresentationTests PRIVATE src)

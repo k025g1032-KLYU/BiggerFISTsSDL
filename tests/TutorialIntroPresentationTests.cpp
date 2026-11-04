@@ -23,46 +23,65 @@ int main() {
         !intro.IsIntroVoiceActive() &&
         std::string_view(intro.GetSubtitleLine1()).empty(),
         "briefing starts with the generator underground and the shield hidden");
-    for (int tick = 0; tick < TutorialIntroPresentation::kRadioBeepTicks; ++tick)
-        intro.Update();
+    const auto advanceTo = [&intro](int tick) {
+        while (intro.GetIntroTick() < tick) intro.Update();
+    };
+    advanceTo(TutorialIntroPresentation::kRadioBeepTicks);
     pass &= Check(intro.IsIntroVoiceActive() &&
         std::string_view(intro.GetSubtitleLine1()) ==
-            "THIS IS THE BASE. DEFEND IT." &&
+            "ARSENAL CHIEF HERE." &&
         intro.GetBaseFacingProgress() == 0.0f,
         "the first caption and camera turn wait for the radio beep");
-    for (int tick = 0; tick < 24; ++tick) intro.Update();
+    advanceTo(TutorialIntroPresentation::kBaseVoiceStartTick);
+    pass &= Check(std::string_view(intro.GetSubtitleLine1()) ==
+            "THAT IS THE BASE." &&
+        intro.GetBaseFacingProgress() == 0.0f,
+        "Base voice begins after the connection voice");
+    advanceTo(TutorialIntroPresentation::kBaseVoiceStartTick + 24);
     pass &= Check(std::abs(intro.GetBaseFacingProgress() - 0.5f) < 0.0001f,
-        "camera has turned halfway at 24 fixed ticks");
-    for (int tick = 24; tick < 93; ++tick) intro.Update();
+        "camera turns halfway during the Base voice");
+    advanceTo(TutorialIntroPresentation::kShieldVoiceStartTick);
     pass &= Check(std::string_view(intro.GetSubtitleLine1()) ==
         "THE GENERATOR POWERS" && intro.GetBaseFacingProgress() == 1.0f &&
-        intro.GetGeneratorRise() > 0.0f &&
+        intro.GetGeneratorRise() == 0.0f,
+        "generator voice starts at the beginning of its rise");
+    advanceTo(TutorialIntroPresentation::kRiseStartTick + 90);
+    pass &= Check(intro.GetGeneratorRise() > 0.0f &&
         intro.GetGeneratorRise() < 1.0f,
-        "generator rises while the second caption is shown");
-    for (int tick = 93; tick < 150; ++tick) intro.Update();
+        "generator rises during its own voice");
+    advanceTo(TutorialIntroPresentation::kRiseEndTick);
     pass &= Check(intro.GetGeneratorRise() == 1.0f &&
         intro.GetShieldOpacity() == 0.0f,
         "generator finishes rising before the shield activates");
-    for (int tick = 150; tick < 171; ++tick) intro.Update();
-    pass &= Check(std::string_view(intro.GetSubtitleLine1()) ==
-        "SHIELD ONLINE" && intro.GetShieldOpacity() > 0.0f &&
+    advanceTo(TutorialIntroPresentation::kRiseEndTick + 60);
+    pass &= Check(intro.GetShieldOpacity() > 0.0f &&
         intro.GetShieldOpacity() < 1.0f,
-        "shield activation follows the test voice");
-    for (int tick = 171; tick < 195; ++tick) intro.Update();
+        "shield activates during its voice");
+    advanceTo(TutorialIntroPresentation::kShieldEndTick);
     pass &= Check(intro.GetShieldOpacity() == 1.0f,
         "shield reaches full opacity");
-    for (int tick = 195; tick < TutorialIntroPresentation::kPresentationTicks; ++tick)
-        intro.Update();
+    advanceTo(TutorialIntroPresentation::kDurationTicks);
     pass &= Check(!intro.IsActive() && !intro.IsCommunicationVisible() &&
         intro.GetGeneratorRise() == 1.0f && intro.GetShieldOpacity() == 1.0f,
-        "briefing hands off after the beep and 210 presentation ticks");
+        "briefing hands off after all three voices");
     intro.ShowPersonnelCue(TutorialStep::Punch);
     pass &= Check(intro.IsCommunicationVisible() &&
-        std::string_view(intro.GetSubtitleLine1()) == "CHARGE BOTH ARMS.",
+        std::string_view(intro.GetSubtitleLine1()) ==
+            "THE ARMS WORK INDEPENDENTLY.",
         "later personnel cues show the current tutorial caption");
-    for (int tick = 0; tick < 183; ++tick) intro.Update();
+    for (int tick = 0; tick < 375; ++tick) intro.Update();
     pass &= Check(!intro.IsCommunicationVisible(),
-        "personnel panel closes after its fixed caption interval");
+        "personnel panel stays until the Punch voice ends");
+    intro.ShowPersonnelCue(TutorialStep::Complete);
+    pass &= Check(std::string_view(intro.GetSubtitleLine3()) ==
+        "SO GO AHEAD AND PRACTICE.",
+        "free practice has its own caption");
+    for (int tick = 0; tick < 633; ++tick) intro.Update();
+    pass &= Check(intro.IsCommunicationVisible(),
+        "free practice caption remains visible for the longer recording");
+    for (int tick = 633; tick < 864 + 12; ++tick) intro.Update();
+    pass &= Check(!intro.IsCommunicationVisible(),
+        "free practice caption ends after the recording");
     intro.Start();
     intro.Reset();
     pass &= Check(!intro.IsActive() && !intro.IsCommunicationVisible(),
@@ -71,7 +90,7 @@ int main() {
         TutorialIntroPresentation replay;
         FixedStepClock clock;
         replay.Start();
-        for (int frame = 0; frame < renderFps * 5; ++frame) {
+        for (int frame = 0; frame < renderFps * 20; ++frame) {
             const int steps = clock.Advance(1.0 / renderFps);
             for (int step = 0; step < steps; ++step) replay.Update();
         }

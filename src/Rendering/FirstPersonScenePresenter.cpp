@@ -9,6 +9,8 @@
 #include <utility>
 
 namespace {
+constexpr float kFistSpecularLift = 0.05f;
+
 Vector3 BlendPosition(const Vector3& previous, const Vector3& current,
     float alpha) {
     return {previous.x + (current.x - previous.x) * alpha,
@@ -158,6 +160,7 @@ void FirstPersonScenePresenter::UpdateFistPose(const char* id, float sideSign,
     if (fist == nullptr) {
         return;
     }
+    fist->specularLift = kFistSpecularLift;
     const Vector3 fistPosition = FormationFistPosition(game, arm,
         interpolationAlpha_);
     if (arm.IsFistAway()) {

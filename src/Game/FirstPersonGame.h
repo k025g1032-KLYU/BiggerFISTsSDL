@@ -39,6 +39,7 @@ struct FirstPersonEvents {
     bool targetReset = false;
     std::vector<std::string> destroyedTargetIds;
     std::vector<CombatHitEvent> targetHits;
+    std::vector<std::string> ultimateTargetHits;
     bool punchHit = false;
     bool rocketHit = false;
     bool leftRocketLaunched = false;
@@ -77,6 +78,7 @@ public:
     bool SpawnTarget(const FirstPersonTarget& target);
     bool MoveTarget(std::string_view id, const Vector3& position);
     bool RemoveTarget(std::string_view id);
+    bool ApplyUltimateTargetHit(std::string_view id);
     PlayerHitResult ReceivePlayerHit(PlayerHitType type,
         const Vector3& pushDirection = {0.0f, 0.0f, 1.0f},
         bool bossNeedleHit = false);

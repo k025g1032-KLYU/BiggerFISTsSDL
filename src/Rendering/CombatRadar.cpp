@@ -13,6 +13,7 @@
 #include <numbers>
 #include <optional>
 #include <unordered_set>
+#include <vector>
 
 namespace {
 constexpr float kRadarCenterX = 1165.0f;
@@ -24,6 +25,7 @@ constexpr float kDirectionRingRadius = 60.0f;
 constexpr float kWorldRange = 40.0f;
 constexpr UiColor kRing{0.82f, 0.90f, 0.88f, 0.25f};
 constexpr UiColor kDirectionOutline{0.90f, 0.94f, 0.93f, 0.55f};
+constexpr UiColor kBossOutline{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr UiColor kForwardLabel{0.82f, 0.90f, 0.88f, 0.75f};
 constexpr UiColor kOutline{0.90f, 0.94f, 0.93f, 0.92f};
 constexpr UiColor kCross{0.15f, 0.95f, 0.35f, 1.0f};
@@ -31,15 +33,41 @@ constexpr UiColor kLeftRay{0.20f, 0.85f, 1.0f, 0.58f};
 constexpr UiColor kRightRay{1.0f, 0.55f, 0.12f, 0.58f};
 constexpr UiColor kLeftAim{0.20f, 0.85f, 1.0f, 0.95f};
 constexpr UiColor kRightAim{1.0f, 0.55f, 0.12f, 0.95f};
+constexpr float kBossDiamondAngle = std::numbers::pi_v<float> * 0.25f;
 
 UiColor ContactColor(RadarContactKind kind) {
     switch (kind) {
     case RadarContactKind::Enemy: return {0.03f, 0.03f, 0.04f, 1.0f};
-    case RadarContactKind::Boss: return {0.42f, 0.035f, 0.055f, 1.0f};
+    case RadarContactKind::Boss: return {0.0f, 0.0f, 0.0f, 1.0f};
     case RadarContactKind::Projectile: return {1.0f, 0.10f, 0.10f, 1.0f};
     case RadarContactKind::Target: return {0.10f, 0.88f, 0.91f, 1.0f};
     }
     return {};
+}
+
+std::vector<const RadarContact*> OrderedRadarContacts(
+    const std::vector<RadarContact>& contacts) {
+    std::unordered_set<std::string> drawnIds;
+    std::vector<const RadarContact*> ordered;
+    ordered.reserve(contacts.size());
+    for (const RadarContact& contact : contacts)
+        if (drawnIds.insert(contact.id).second)
+            ordered.push_back(&contact);
+    std::stable_partition(ordered.begin(), ordered.end(),
+        [](const RadarContact* contact) {
+            return contact->kind != RadarContactKind::Boss;
+        });
+    return ordered;
+}
+
+void DrawBossMarker(UiDrawList& list, const RadarPoint& point,
+    float fillAlpha) {
+    list.RotatedRectangle(point.x, point.y, 8.0f, 8.0f,
+        kBossDiamondAngle, kBossOutline);
+    UiColor fill = ContactColor(RadarContactKind::Boss);
+    fill.a = fillAlpha;
+    list.RotatedRectangle(point.x, point.y, 5.0f, 5.0f,
+        kBossDiamondAngle, fill);
 }
 
 Vector3 InterpolatedContactPosition(const RadarContact& contact, float alpha) {
@@ -238,20 +266,22 @@ void DrawRadarMarkers(UiDrawList& list, const Vector3& playerPosition,
     float bodyYaw, const std::vector<RadarContact>& contacts,
     float interpolationAlpha,
     const std::array<RocketAimTrajectory, 2>* aimTrajectories = nullptr) {
-    std::unordered_set<std::string> drawnIds;
     const float alpha = std::clamp(interpolationAlpha, 0.0f, 1.0f);
-    for (const RadarContact& contact : contacts) {
-        if (!drawnIds.insert(contact.id).second) continue;
+    for (const RadarContact* selected : OrderedRadarContacts(contacts)) {
+        const RadarContact& contact = *selected;
         const Vector3 position = InterpolatedContactPosition(contact, alpha);
         const RadarPoint point = ProjectRadarContact(playerPosition, bodyYaw,
             position);
         if (!point.visible) continue;
-        if (contact.kind == RadarContactKind::Enemy ||
-            contact.kind == RadarContactKind::Boss)
-            list.Rectangle(point.x - 5.0f, point.y - 5.0f,
-                10.0f, 10.0f, kOutline);
-        list.Rectangle(point.x - 3.5f, point.y - 3.5f,
-            7.0f, 7.0f, ContactColor(contact.kind));
+        if (contact.kind == RadarContactKind::Boss)
+            DrawBossMarker(list, point, 1.0f);
+        else {
+            if (contact.kind == RadarContactKind::Enemy)
+                list.Rectangle(point.x - 5.0f, point.y - 5.0f,
+                    10.0f, 10.0f, kOutline);
+            list.Rectangle(point.x - 3.5f, point.y - 3.5f,
+                7.0f, 7.0f, ContactColor(contact.kind));
+        }
         if (aimTrajectories) {
             if (IsRocketAimHit((*aimTrajectories)[0], contact))
                 DrawAimOutline(list, point, 13.0f, kLeftAim);
@@ -278,21 +308,23 @@ void DrawCombatDirectionRingContacts(UiDrawList& list,
     list.SetPlacement(UiPlacement::Safe);
     DrawRing(list, kCrossCenterX, kCrossCenterY,
         kDirectionRingRadius, kRing);
-    std::unordered_set<std::string> drawnIds;
     const float alpha = std::clamp(interpolationAlpha, 0.0f, 1.0f);
-    for (const RadarContact& contact : contacts) {
-        if (!drawnIds.insert(contact.id).second) continue;
+    for (const RadarContact* selected : OrderedRadarContacts(contacts)) {
+        const RadarContact& contact = *selected;
         const RadarPoint point = ProjectDirectionRingContact(playerPosition,
             cameraYaw, InterpolatedContactPosition(contact, alpha));
         if (!point.visible) continue;
-        if (contact.kind == RadarContactKind::Enemy ||
-            contact.kind == RadarContactKind::Boss)
-            list.Rectangle(point.x - 4.5f, point.y - 4.5f,
-                9.0f, 9.0f, kDirectionOutline);
-        UiColor color = ContactColor(contact.kind);
-        color.a = 0.70f;
-        list.Rectangle(point.x - 3.5f, point.y - 3.5f,
-            7.0f, 7.0f, color);
+        if (contact.kind == RadarContactKind::Boss)
+            DrawBossMarker(list, point, 0.70f);
+        else {
+            if (contact.kind == RadarContactKind::Enemy)
+                list.Rectangle(point.x - 4.5f, point.y - 4.5f,
+                    9.0f, 9.0f, kDirectionOutline);
+            UiColor color = ContactColor(contact.kind);
+            color.a = 0.70f;
+            list.Rectangle(point.x - 3.5f, point.y - 3.5f,
+                7.0f, 7.0f, color);
+        }
     }
 }
 

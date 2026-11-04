@@ -153,7 +153,7 @@ void CombatSession::BreakDefenseGenerator() {
     feedbackEvents_.push_back(BattleFeedbackEvent::GeneratorDestroyed);
     Vector3 explosionPosition = DefenseLayout::kGeneratorPosition;
     explosionPosition.z += 0.5f;
-    EmitExplosion(explosionPosition, 1.35f);
+    EmitExplosion(explosionPosition, 2.025f);
 
     defenseShockwave_ = {true, DefenseLayout::kGeneratorPosition};
     shockwaveTargets_.clear();
@@ -674,7 +674,7 @@ void CombatSession::UpdateBoss(float seconds) {
     }
     if (previousMode == BossMode::Defeating) {
         if (boss_->GetMode() == BossMode::Defeated) {
-            EmitExplosion(boss_->GetPosition(), 3.8f);
+            EmitExplosion(boss_->GetPosition(), 5.7f);
             feedbackEvents_.push_back(BattleFeedbackEvent::BossDefeated);
         }
     }
@@ -1671,6 +1671,21 @@ void CombatSession::ProcessUltimateHits() {
     const Vector3& previous = player_.GetPreviousUltimatePosition();
     const Vector3& current = player_.GetUltimatePosition();
     const float radius = player_.GetUltimateRadius();
+    if (IsPractice()) {
+        for (const FirstPersonTarget& target : player_.GetTargets()) {
+            if (target.displayKind != TargetDisplayKind::Static ||
+                target.hitPoints <= 0 || ultimateHitIds_.contains(target.id) ||
+                !Collision::SweepSphereAgainstMovingSphere(previous, current,
+                    radius, target.previousPosition, target.position,
+                    target.radius).didHit) {
+                continue;
+            }
+            const std::string id = target.id;
+            if (player_.ApplyUltimateTargetHit(id)) {
+                ultimateHitIds_.insert(id);
+            }
+        }
+    }
     bool defeatedEnemy = false;
     for (BattleEnemy& enemy : enemies_) {
         if (enemy.defeated || ultimateHitIds_.contains(enemy.id) ||

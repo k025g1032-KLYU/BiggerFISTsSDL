@@ -22,6 +22,8 @@ inline std::vector<BattleFeedbackEvent> BuildPlayerAudioEvents(
                 : BattleFeedbackEvent::RocketImpact);
         }
     }
+    result.insert(result.end(), events.ultimateTargetHits.size(),
+        BattleFeedbackEvent::RocketImpact);
     if (events.leftPunchBegan)
         result.push_back(BattleFeedbackEvent::PunchSwing);
     if (events.rightPunchBegan)
