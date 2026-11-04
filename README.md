@@ -1,6 +1,8 @@
 # BiggerFISTs SDL3
 
-這是將原本 PC 遊戲逐步移出 KamataEngine 的獨立 SDL3 專案。`BiggerFISTsSDL` 預設依照 `config/model.cfg` 載入一個原版 OBJ 模型及其 PNG，可用 WASD 移動並旋轉預覽；加上 `--scene-preview` 時，則依 `config/scene.cfg` 顯示多個模型；加上 `--first-person-preview` 時，可用原版移動規則與第一人稱相機操作左右普通拳與 Rocket Punch，擊毀兩個靜態 Target。`MultiModelPreview` 保留為獨立多模型範例。專案已複製 Target、LFist、原版戰鬥場景使用的 LfistTEST 與 RFist。`GpuTriangle` 保留貼圖立方體範例。原版專案與 `vendor/SDL` 沒有被修改。
+這是將原本 Windows PC 遊戲移出 KamataEngine 的獨立 SDL3 專案。`BiggerFISTsSDL` **無參數啟動會進入 Title**，可依序遊玩 Tutorial、Day1、Day2、Boss 與 Ending。`--first-person-preview`、`--battle-preview=...`、`--scene-preview` 等參數保留作開發驗證；`MultiModelPreview` 與 `GpuTriangle` 是獨立範例。原版專案與 `vendor/SDL` 保持不動。
+
+公開測試版的玩家操作與需求見 [發布包說明](release/PLAYER_README.txt)。打包命令是 `& '.\release\PackageRelease.ps1'`；產物放在 `dist/`，不直接上傳 `build/Release`。上架前先閱讀 [發布權利查核](release/ASSET_RIGHTS.md)與 [驗收紀錄](release/RELEASE_CHECKLIST.md)。本文件後面的逐步教學保留各移植階段的歷史內容，部分預覽操作及當時限制已不代表目前主程式。
 
 第一人稱戰鬥預覽以固定每秒 60 次更新玩法，渲染仍依實際幀率執行；目前尚未加入畫面插值。起始提交、功能清單與驗收紀錄見 [移植基準](docs/migration-baseline.md)。
 
@@ -26,14 +28,14 @@ GitHub 的一般「Download ZIP」不會包含 submodule 內容，直接拿 ZIP 
 
 | 目標 | 用途 |
 |---|---|
-| `BiggerFISTsSDL` | 主程式：預設依 `model.cfg` 載入一個模型；`--scene-preview` 顯示多個模型；`--first-person-preview` 可用普通拳與 Rocket Punch 擊毀並重置 Target |
+| `BiggerFISTsSDL` | 主程式：預設進入完整遊戲；各種 `--...-preview` 參數用於開發驗證 |
 | `MultiModelPreview` | 依 `config/scene.cfg` 在同一畫面顯示多個模型，各自帶 PNG 貼圖並旋轉 |
 | `GpuTriangle` | 貼圖立方體與顯示切換檢查；和主程式共用 `MeshRenderer` |
 | `InputActionsTests`、`WindowSettingsTests`、`MathTypesTests`、`GameTests`、`FirstPersonGameTests`、`CombatFeedbackTests`、`RocketPunchTests`、`FixedStepTests`、`CollisionTests`、`ObjLoaderTests`、`ModelConfigTests`、`SceneConfigTests`、`SceneLoaderTests` | 回歸測試 |
 
-在 Visual Studio 開啟 `build/BiggerFISTsSDL.slnx`，將 `BiggerFISTsSDL` 設為啟始專案，選擇 Debug／x64，建置後按 F5，會進入原本的單模型模式。要看第一人稱場景，將啟動參數設為 `--first-person-preview`；也可以從 PowerShell 執行 `& '.\build\Debug\BiggerFISTsSDL.exe' --first-person-preview`。多模型模式使用 `--scene-preview`。若先前已開啟解決方案，CMake 重新產生檔案後請重新載入。操作與檔案關係見 [第一人稱移植教學](docs/first-person-port-step.md)與 [Rocket Punch 移植教學](docs/rocket-punch-step.md)；原有預覽模式見 [主程式場景預覽教學](docs/main-scene-preview-step.md)。
+在 Visual Studio 開啟 `build/BiggerFISTsSDL.slnx`，將 `BiggerFISTsSDL` 設為啟始專案，選擇 Debug／x64，建置後按 F5，會進入 Title。要看第一人稱或戰鬥預覽，在專案的偵錯參數加入 `--first-person-preview` 或 `--battle-preview=day1`。若 CMake 重新產生檔案後 Visual Studio 仍顯示舊清單，請重新載入方案。玩家操作以 [發布包說明](release/PLAYER_README.txt)為準；早期預覽教學見 [第一人稱移植](docs/first-person-port-step.md)。
 
-## 操作
+## 早期預覽操作（歷史紀錄）
 
 | 按鍵 | 功能 |
 |---|---|

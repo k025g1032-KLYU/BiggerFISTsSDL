@@ -1,3 +1,4 @@
 /build/
+/dist/
 /telemetry/node_modules/
 /telemetry/.wrangler/

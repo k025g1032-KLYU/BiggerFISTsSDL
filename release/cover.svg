@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="630" height="500" viewBox="0 0 630 500">
+  <defs>
+    <clipPath id="page"><rect width="630" height="500"/></clipPath>
+    <linearGradient id="bottom" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#071426" stop-opacity="0"/>
+      <stop offset="1" stop-color="#071426" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#page)">
+    <image x="-130" y="0" width="889" height="500"
+           xlink:href="screenshots/day2.png"/>
+    <rect x="0" y="0" width="630" height="142" fill="#eaf8ff" opacity="0.73"/>
+    <text x="34" y="94" fill="#050b15" font-family="Arial Black,Arial,sans-serif"
+          font-size="70" font-weight="900" letter-spacing="-4">BiggerFISTs</text>
+    <rect x="0" y="325" width="630" height="175" fill="url(#bottom)"/>
+    <text x="36" y="456" fill="white" font-family="Arial,sans-serif"
+          font-size="27" font-weight="700" letter-spacing="3">WINDOWS PUBLIC BETA</text>
+  </g>
+</svg>

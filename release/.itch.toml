@@ -1,0 +1,6 @@
+[[actions]]
+name = "play"
+path = "BiggerFISTsSDL.exe"
+
+[[prereqs]]
+name = "vcredist-v14-x64"

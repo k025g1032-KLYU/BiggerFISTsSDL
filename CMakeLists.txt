@@ -536,6 +536,7 @@ add_test(NAME UnitBodyCollisionTests COMMAND UnitBodyCollisionTests)
 add_executable(BattleReplayTests EXCLUDE_FROM_ALL
     tests/BattleReplayTests.cpp
     src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
+    src/Gameplay/Tutorial/TutorialSession.cpp
     src/Data/BattleCombatConfig.cpp
     src/Gameplay/Combat/BattleBoss.cpp
     src/Gameplay/Combat/CombatSession.cpp
