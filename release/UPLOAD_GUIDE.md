@@ -1,6 +1,6 @@
 # itch.io 上傳步驟（由開發者操作）
 
-開始前確認 `ASSET_RIGHTS.md` 的 radio beep、其他音效與 AI 語音授權已處理，
+開始前確認 `ASSET_RIGHTS.md` 的第三方音效來源，並先處理免費版 ElevenLabs 系統語音，
 並查看 `RELEASE_CHECKLIST.md` 的測試結果。不要上傳整個 `build/Release`。
 
 1. 登入 itch.io，進入 Dashboard，選擇 **Create new project**。
@@ -8,7 +8,7 @@
    只標示已測試的 **Windows** 平台，描述清楚寫 **Public Beta**。
 3. 以免費下載、可自願贊助的方式設定價格（最低價格為 0）。
 4. 從 `ITCH_PAGE.md` 複製英文簡介與詳細說明。公開前，先填妥 Credits
-   裡尚缺的 radio beep 來源及其他音效確認結果，並完成 AI 語音揭露。
+   裡的第三方來源及系統語音替換結果，並完成 AI 語音揭露。
 5. 上傳 `cover-630x500.png` 作為封面；從 `screenshots/` 選 3–5 張實際
    遊戲畫面。確認畫面對應這次要上傳的版本。
 6. 上傳 `dist/BiggerFISTs-beta.1-windows-x64.zip`，標記 Windows。

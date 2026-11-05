@@ -11,15 +11,15 @@ be established from the repository; it is not a license grant.
 | Five BGM WAVs | Browser download history identifies five Pixabay MP3 filenames. All five surviving MP3s decode to exactly the same PCM SHA-256 as the packaged WAVs. | Source pages identified and credited. Preserve source URLs and the Pixabay Content License with the release. |
 | Combat WAVs | The developer initially described these as self-made, but exact PCM comparison found Sound Effect Lab, Freesound, and Pixabay source files for seven packaged sounds. Two explosion WAVs exactly match a file downloaded from ChatGPT. | Credit the identified sources and keep their license pages. Check whether any unmatched combat sounds contain third-party samples or edits that an exact comparison would miss. |
 | Japanese tutorial voice WAVs | New WAVs supplied from the developer's Audacity workspace. The developer reports the non-system voice assets were self-made. | Record performer/creator credit. |
-| System explanation voice WAVs | The developer reports AI was used. Browser download history shows ElevenLabs speech exports during development; these have not been matched to the packaged WAVs. | Disclose generative AI on itch.io. Confirm the exact tool and subscription tier **when the shipped voice was generated**; [ElevenLabs docs](https://elevenlabs.io/docs/eleven-creative/quickstart) say free-tier output is limited to non-commercial use. |
-| `radio_beep.wav` | Converted from the developer-supplied `radioBeep.mp3`, reported as a free online asset. The original MP3 is no longer at the earlier `G:/download/radioBeep.mp3` path; the WAV has only an FFmpeg encoder tag. | **Unverified:** find its download page and confirm redistribution and attribution terms. |
+| System explanation voice WAVs | The developer confirms the shipped system voice was generated with ElevenLabs on the free tier. | **Not cleared for the planned public beta with voluntary donations.** [ElevenLabs docs](https://elevenlabs.io/docs/eleven-creative/quickstart) limit free-tier output to personal, non-commercial use. Replace it, omit it from the release, or obtain express permission. A later upgrade does not establish rights for the earlier free-tier output. |
+| `radio_beep.wav` | Converted from the developer-supplied `radioBeep.mp3`. The developer identifies [Radio Beep 2 by backroomsaudiouoloads](https://pixabay.com/sound-effects/technology-radio-beep-2-487087/) as its source; the original MP3 is no longer at the earlier `G:/download/radioBeep.mp3` path. The WAV is 0.549 s and the page rounds its length to 0:01. | The linked page displays the Pixabay Content License. Source is user-attested, not PCM verified. Credit the creator and retain the source link. |
 | SDL3 | Vendored SDL 3.4.16. | Include `licenses/SDL3-LICENSE.txt` in the package. |
 
 The BGM and combat effect matches below were established by comparing decoded
-PCM, not only filenames. No browser download record or original MP3 was found
-for the radio beep. Do not set the itch.io page to Public until the remaining
-rights are confirmed or the relevant assets are replaced. Disclose the AI
-system voice accurately.
+PCM, not only filenames. No original MP3 was found for the radio beep, so its
+user-provided source cannot be independently matched by PCM. Do not set the
+itch.io page to Public while the free-tier ElevenLabs voice remains in the
+package. Disclose any AI-generated audio accurately.
 
 These fingerprints can help match a local download to its source page:
 
@@ -30,7 +30,7 @@ These fingerprints can help match a local download to its source page:
 | `BGM/energetic.wav` | 115.46 s | `6e7a13c5865b3010` | PCM verified: [Energetic Happy & Upbeat Rock Music by RocknStock](https://pixabay.com/music/rock-energetic-happy-amp-upbeat-rock-music-116998/). |
 | `BGM/hisAction.wav` | 189.99 s | `147e1835bbdb7b0a` | PCM verified: [Dark Epic by Kulakovka](https://pixabay.com/music/main-title-dark-epic-274990/) (source MP3 retained its old `his-sacrifice` filename). |
 | `BGM/win.wav` | 175.99 s | `3673f3549d01e55c` | PCM verified: [Win in the Video Game by CCP-hater](https://pixabay.com/music/video-games-win-in-the-video-game-191820/). |
-| `Tutorial/radio_beep.wav` | 0.55 s | `ba11869fa35ac952` | Unknown |
+| `Tutorial/radio_beep.wav` | 0.55 s | `ba11869fa35ac952` | User-identified source: [Radio Beep 2 by backroomsaudiouoloads](https://pixabay.com/sound-effects/technology-radio-beep-2-487087/); PCM match unavailable. |
 
 The identified music pages display the Pixabay Content License. Its summary
 allows using and adapting content in a larger creative work, but prohibits

@@ -27,12 +27,16 @@ Additional effects:
   https://freesound.org/people/Kinoton/sounds/427823/
 - Sci-fi riser synth whoosh by feastingfrog, CC0
   https://freesound.org/people/feastingfrog/sounds/760190/
+- Radio Beep 2 by backroomsaudiouoloads, under the Pixabay Content License
+  https://pixabay.com/sound-effects/technology-radio-beep-2-487087/
 
 Pixabay Content License summary:
 https://pixabay.com/service/license-summary/
 
-The system explanation voice was generated with AI. Other sound effects may
-include AI-assisted work. This package is a review candidate; the source and
-license for the radio beep and the AI voice plan still require confirmation.
+The system explanation voice was generated with ElevenLabs on its free tier.
+Other sound effects may include AI-assisted work. This package is a review
+candidate and must not be published with that free-tier voice. The radio beep
+source above was identified by the developer; its original MP3 was not
+available for direct comparison.
 
 SDL3 license: licenses/SDL3-LICENSE.txt

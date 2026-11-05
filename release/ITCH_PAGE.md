@@ -82,7 +82,7 @@ Combat effects include [Sound Effect Lab](https://soundeffect-lab.info/),
 [Object Falling by Universfield on Pixabay](https://pixabay.com/sound-effects/film-special-effects-object-falling-143024/),
 [Whoosh #1 by Kinoton on Freesound](https://freesound.org/people/Kinoton/sounds/427823/),
 and [Sci-fi riser synth whoosh by feastingfrog on Freesound](https://freesound.org/people/feastingfrog/sounds/760190/).
-The radio beep creator and source still need confirmation or replacement.
-Select the appropriate
+The radio beep is credited as [Radio Beep 2 by backroomsaudiouoloads](https://pixabay.com/sound-effects/technology-radio-beep-2-487087/)
+according to the developer's source record. Select the appropriate
 generative-AI disclosure in itch.io's project settings. See `ASSET_RIGHTS.md`
 before making this draft public.
