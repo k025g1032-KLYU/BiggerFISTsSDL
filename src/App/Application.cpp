@@ -33,10 +33,12 @@
 #include "Gameplay/Tutorial/TutorialSession.h"
 #include "Gameplay/Tutorial/TutorialEncounter.h"
 #include "Gameplay/Tutorial/TutorialIntroPresentation.h"
+#include "Gameplay/Tutorial/TutorialHudReveal.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
 #include "Rendering/FullGameUi.h"
 #include "Rendering/CombatRadar.h"
+#include "Rendering/CombatAimGuide.h"
 #include "Rendering/UiRenderer.h"
 #include "Rendering/BattleHitboxOverlay.h"
 #include "Collision/Collision.h"
@@ -56,6 +58,17 @@
 #include <vector>
 
 namespace {
+enum class CockpitViewMode { Full, Bodyless, Hidden };
+
+CockpitViewMode NextCockpitViewMode(CockpitViewMode mode) {
+    switch (mode) {
+    case CockpitViewMode::Full: return CockpitViewMode::Bodyless;
+    case CockpitViewMode::Bodyless: return CockpitViewMode::Hidden;
+    case CockpitViewMode::Hidden: return CockpitViewMode::Full;
+    }
+    return CockpitViewMode::Full;
+}
+
 template <class Action>
 struct ScopeExit {
     Action action;
@@ -78,6 +91,8 @@ TutorialObservation ObserveTutorial(const FirstPersonGame& player,
     observation.rightFistAway = player.GetRightArm().IsFistAway();
     observation.playerHit = player.GetEvents().playerHit &&
         player.GetEvents().playerHitResult.wasApplied;
+    observation.shieldAbsorbed = player.GetEvents().playerHit &&
+        player.GetEvents().playerHitResult.shieldLayersLost > 0;
     observation.dodgeStarted = player.GetEvents().dodgeStarted;
     observation.defenseIntercepted = defenseContact;
     for (const CombatHitEvent& hit : player.GetEvents().targetHits) {
@@ -139,6 +154,7 @@ int Application::Run(const ApplicationOptions& options) {
         SDL_Log("Using the current window after display settings could not be applied");
     }
     SDL_Log("Display shortcuts: F11 fullscreen; F1/F2 resolution outside combat, Ctrl+F1/F2 during combat; F8 next display except practice (Ctrl+F8)");
+    SDL_Log("Cockpit shortcuts: F2 full/bodyless/hidden; F3 combat data");
 
     const char* basePath = SDL_GetBasePath();
     if (basePath == nullptr) {
@@ -430,10 +446,12 @@ int Application::Run(const ApplicationOptions& options) {
     std::string pendingTutorialVoicePath;
     bool freePracticeContactPending = false;
     TutorialIntroPresentation tutorialIntro;
+    TutorialHudReveal tutorialHudReveal;
     bool combatThirdPerson = false;
     bool combatDataVisible = false;
     RadarDisplayMode radarMode = RadarDisplayMode::CenterOnly;
-    bool cockpitHidden = false;
+    AimGuideMode aimGuideMode = AimGuideMode::CrossAndCoverage;
+    CockpitViewMode cockpitViewMode = CockpitViewMode::Full;
     double fullGameElapsed = 0.0;
     std::uint64_t playDataTick = 0;
     float damageVignetteRemaining = 0.0f;
@@ -465,6 +483,8 @@ int Application::Run(const ApplicationOptions& options) {
                     gameFlow->IsBattlePhase());
             const WindowShortcutContext shortcutContext = practiceActive
                 ? WindowShortcutContext::Practice : combatActive
+                ? WindowShortcutContext::Combat :
+                options.presentationPreview && !options.presentationBoot
                 ? WindowShortcutContext::Combat : WindowShortcutContext::General;
             windowSettings.ProcessEvent(event, shortcutContext);
             if (combatFeedback) {
@@ -550,6 +570,11 @@ int Application::Run(const ApplicationOptions& options) {
                 const FlowPhase phaseBeforeInput = gameFlow
                     ? gameFlow->GetPhase() : FlowPhase::Title;
                 ScopeExit reportStep{[&] {
+                    if (gameFlow && gameFlow->GetPhase() == FlowPhase::Tutorial &&
+                        tutorial)
+                        tutorialHudReveal.Update(tutorialIntro.IsActive() &&
+                                tutorialIntro.GetShieldOpacity() > 0.0f,
+                            tutorial->IsCockpitConnected(), tutorial->GetStep());
                     if (playDataReporter && gameFlow && firstPersonGame)
                         playDataReporter->Update(playDataTick,
                             gameFlow->GetPhase(), phaseBeforeInput,
@@ -560,10 +585,10 @@ int Application::Run(const ApplicationOptions& options) {
                 if (gameFlow && (gameFlow->GetPhase() == FlowPhase::Tutorial ||
                         gameFlow->IsBattlePhase()) &&
                     gameFlow->GetScreenState().presentation == FlowPresentation::Normal) {
-                    if (stepInput.game.toggleThirdPerson.pressed)
+                    if (stepInput.game.toggleThirdPerson.pressed &&
+                        !(gameFlow->GetPhase() == FlowPhase::Tutorial &&
+                            tutorial->GetStep() == TutorialStep::Defense))
                         combatThirdPerson = !combatThirdPerson;
-                    if (stepInput.game.cycleCockpitModel.pressed)
-                        cockpitHidden = !cockpitHidden;
                     if (stepInput.game.toggleCombatData.pressed)
                         combatDataVisible = !combatDataVisible;
                     if (stepInput.game.cycleRadarMode.pressed)
@@ -571,6 +596,39 @@ int Application::Run(const ApplicationOptions& options) {
                 }
                 if (battlePreview && stepInput.game.cycleRadarMode.pressed)
                     radarMode = NextRadarDisplayMode(radarMode);
+                if (stepInput.game.toggleAimGuideMode.pressed &&
+                    (battlePreview ||
+                        (options.presentationPreview && !options.presentationBoot) ||
+                        (gameFlow &&
+                            (gameFlow->GetPhase() == FlowPhase::Tutorial ||
+                                gameFlow->IsBattlePhase()) &&
+                            gameFlow->GetScreenState().presentation ==
+                                FlowPresentation::Normal &&
+                            !cockpitPresentation.IsStartupActive() &&
+                            (!combatSession || combatSession->IsPractice() ||
+                                combatSession->GetPhase() == BattlePhase::Playing)))) {
+                    aimGuideMode = NextAimGuideMode(aimGuideMode);
+                    SDL_Log("Aim guide: %s",
+                        aimGuideMode == AimGuideMode::CrossAndCoverage
+                            ? "cross and coverage" :
+                        aimGuideMode == AimGuideMode::Legacy
+                            ? "legacy" :
+                        aimGuideMode == AimGuideMode::RocketCoverage
+                            ? "rocket coverage" : "punch trajectory");
+                }
+                if (stepInput.game.cycleCockpitModel.pressed &&
+                    ((options.presentationPreview && !options.presentationBoot) ||
+                        (gameFlow &&
+                            (gameFlow->GetPhase() == FlowPhase::Tutorial ||
+                                gameFlow->IsBattlePhase()) &&
+                            gameFlow->GetScreenState().presentation ==
+                                FlowPresentation::Normal))) {
+                    cockpitViewMode = NextCockpitViewMode(cockpitViewMode);
+                    SDL_Log("Cockpit model: %s",
+                        cockpitViewMode == CockpitViewMode::Full ? "full" :
+                        cockpitViewMode == CockpitViewMode::Bodyless
+                        ? "bodyless" : "hidden");
+                }
                 if (gameFlow) {
                     fullGameElapsed += FixedStepClock::kStepSeconds;
                     const bool tutorialWasComplete = tutorial->IsComplete();
@@ -579,6 +637,8 @@ int Application::Run(const ApplicationOptions& options) {
                          (stepInput.game.skipPhase.pressed && !tutorial->IsComplete()))) {
                         tutorial->SkipToFreePractice();
                         tutorialIntro.Reset();
+                        tutorialHudReveal.CompleteAll();
+                        firstPersonGame->SetTutorialDefenseFacing(false);
                         firstPersonGame->BeginTutorialCockpitAlignment();
                         combatFeedback->StopTutorialVoice();
                         pendingTutorialPersonnelTicks = 0;
@@ -638,9 +698,10 @@ int Application::Run(const ApplicationOptions& options) {
                         cockpitPresentation.Reset();
                         combatThirdPerson = false;
                         combatDataVisible = false;
-                        cockpitHidden = false;
+                        cockpitViewMode = CockpitViewMode::Full;
                         tutorialPendingStart = false;
                         if (phase == FlowPhase::Tutorial) {
+                            tutorialHudReveal.Reset();
                             BattleCombatConfig battleConfig;
                             if (!LoadBattleCombatConfig(executableDirectory,
                                     battleConfig, loadError)) {
@@ -774,12 +835,18 @@ int Application::Run(const ApplicationOptions& options) {
                     }
                     if (gameFlow->GetPhase() == FlowPhase::Tutorial &&
                         !tutorial->IsComplete()) {
+                        firstPersonGame->SetTutorialDefenseFacing(
+                            tutorial->GetStep() == TutorialStep::Defense);
                         GameInput tutorialInput = tutorial->FilterInput(stepInput.game);
                         tutorialEncounter->UpdateBeforePlayer(
                             static_cast<float>(FixedStepClock::kStepSeconds),
                             *tutorial, *firstPersonGame);
                         firstPersonGame->Update(FixedStepClock::kStepSeconds,
-                            tutorialInput, stepInput.mouseDeltaX, stepInput.mouseDeltaY);
+                            tutorialInput,
+                            tutorial->GetStep() == TutorialStep::Defense
+                                ? 0.0f : stepInput.mouseDeltaX,
+                            tutorial->GetStep() == TutorialStep::Defense
+                                ? 0.0f : stepInput.mouseDeltaY);
                         const bool defenseContact =
                             tutorialEncounter->ResolveAfterPlayer(*firstPersonGame);
                         for (const PlayerHitFeedback& hit :
@@ -807,6 +874,10 @@ int Application::Run(const ApplicationOptions& options) {
                             combatFeedback->IsTutorialSystemVoicePlaying(),
                             combatFeedback->IsTutorialVoicePlaying());
                         if (tutorial->GetStep() != previousStep) {
+                            if (previousStep == TutorialStep::Defense)
+                                firstPersonGame->SetTutorialDefenseFacing(false);
+                            if (tutorial->GetStep() == TutorialStep::Defense)
+                                combatThirdPerson = false;
                             tutorialEncounter->EnterStep(tutorial->GetStep(),
                                 *firstPersonGame);
                             if (tutorial->IsComplete())
@@ -936,7 +1007,7 @@ int Application::Run(const ApplicationOptions& options) {
                             firstPersonGame->ResetCombatState();
                             tutorialEncounter->ResetTargets(*firstPersonGame);
                             combatThirdPerson = false;
-                            cockpitHidden = false;
+                            cockpitViewMode = CockpitViewMode::Full;
                         }
                     }
                     const BattlePhase previousPhase = combatSession->GetPhase();
@@ -1194,14 +1265,17 @@ int Application::Run(const ApplicationOptions& options) {
                 firstPersonView->SyncCockpit(*firstPersonGame, battleAssets,
                     !combatThirdPerson,
                     cockpitPresentation.GetActivation(),
-                    cockpitHidden,
-                    cockpitPresentation.GetMode() == CockpitMode::EmergencyReboot);
+                    cockpitViewMode == CockpitViewMode::Hidden,
+                    cockpitPresentation.GetMode() == CockpitMode::EmergencyReboot,
+                    cockpitViewMode == CockpitViewMode::Bodyless);
                 firstPersonView->SetCombatThirdPerson(*firstPersonGame,
                     combatThirdPerson);
             } else if (options.presentationPreview) {
                 firstPersonView->SyncTutorial(*firstPersonGame, battleAssets, false);
                 firstPersonView->SyncCockpit(*firstPersonGame, battleAssets,
-                    true, cockpitPresentation.GetActivation(), 0);
+                    true, cockpitPresentation.GetActivation(),
+                    cockpitViewMode == CockpitViewMode::Hidden, false,
+                    cockpitViewMode == CockpitViewMode::Bodyless);
             }
         } else {
             game.Update(deltaTime, gameInput);
@@ -1222,7 +1296,10 @@ int Application::Run(const ApplicationOptions& options) {
                         damageVignetteDuration : 0.0f,
                 uiOutputWidth, uiOutputHeight,
                 tutorialEncounter ? &*tutorialEncounter : nullptr, radarMode,
-                gameFlow->GetPhase() == FlowPhase::Tutorial ? &tutorialIntro : nullptr);
+                gameFlow->GetPhase() == FlowPhase::Tutorial ? &tutorialIntro : nullptr,
+                gameFlow->GetPhase() == FlowPhase::Tutorial
+                    ? &tutorialHudReveal : nullptr,
+                aimGuideMode, combatThirdPerson);
             if (playTelemetry && gameFlow->GetPhase() == FlowPhase::Title) {
                 uiDrawList.SetPlacement(UiPlacement::Safe);
                 uiDrawList.Text(playTelemetry->IsEnabled()
@@ -1248,7 +1325,8 @@ int Application::Run(const ApplicationOptions& options) {
             BuildFullGameUi(previewState, nullptr, nullptr,
                 *firstPersonGame, fullGameElapsed, cockpitPresentation,
                 false, scene, uiDrawList, 0.0f,
-                uiOutputWidth, uiOutputHeight, nullptr, radarMode);
+                uiOutputWidth, uiOutputHeight, nullptr, radarMode,
+                nullptr, nullptr, aimGuideMode);
             const ModelInstance* cockpit = FindModelById(scene, "fullgame_cockpit");
             if (!cockpit || cockpit->renderLayer != ModelRenderLayer::FirstPerson) {
                 SDL_Log("Presentation preview is missing the first-person cockpit");
@@ -1265,7 +1343,9 @@ int Application::Run(const ApplicationOptions& options) {
                 DrawCombatRadar(uiDrawList, *firstPersonGame,
                     &*combatSession, nullptr, scene.interpolationAlpha,
                     radarMode);
-                DrawCombatReticle(uiDrawList);
+                DrawCombatAimGuide(uiDrawList, *firstPersonGame, scene,
+                    uiOutputWidth, uiOutputHeight, aimGuideMode, false,
+                    &*combatSession);
             }
             if (showHitboxes && combatSession) {
                 BuildBattleHitboxOverlay(*combatSession, scene, uiDrawList);

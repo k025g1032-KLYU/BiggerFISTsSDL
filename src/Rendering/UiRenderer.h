@@ -39,6 +39,8 @@ public:
         float height, float radians, UiColor color);
     void Text(std::string_view text, float x, float y, float scale = 1.0f,
         UiColor color = {});
+    void MoveRangeTowardCenter(std::size_t firstCommand, int outputWidth,
+        int outputHeight, float travelProgress);
     const std::vector<UiCommand>& GetCommands() const { return commands_; }
 private:
     std::vector<UiCommand> commands_;

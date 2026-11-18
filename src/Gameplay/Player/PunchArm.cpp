@@ -206,6 +206,18 @@ RocketAimTrajectory PunchArm::GetRocketAimTrajectory(
         flightDistance, damageDistance};
 }
 
+std::optional<PunchReachHitbox> PunchArm::GetPunchReachHitbox(
+    const Vector3& playerPosition, float bodyYaw) const {
+    if ((state_ != PunchArmState::Charging &&
+            state_ != PunchArmState::Charged) ||
+        attackType_ != PunchArmAttackType::Punch) return std::nullopt;
+    const Vector3 home = CalculateHomePosition(playerPosition, bodyYaw);
+    const Vector3 direction = CalculatePunchDirection(playerPosition, bodyYaw);
+    return PunchReachHitbox{Add(home,
+        Multiply(direction, config_.punchDistance)),
+        FirstPersonTuning::kFistRadius};
+}
+
 Vector3 PunchArm::CalculateChargePosition(const Vector3& playerPosition,
     float bodyYaw) const {
     const Vector3 home = CalculateHomePosition(playerPosition, bodyYaw);
@@ -311,8 +323,8 @@ void PunchArm::SetDefenseBarrierActive(bool active) {
         : std::numeric_limits<float>::infinity();
 }
 
-void PunchArm::BeginPunch(const Vector3& playerPosition, float bodyYaw) {
-    didBeginPunchThisFrame_ = true;
+Vector3 PunchArm::CalculatePunchDirection(const Vector3& playerPosition,
+    float bodyYaw) const {
     const Vector3 home = CalculateHomePosition(playerPosition, bodyYaw);
     const float sine = std::sin(bodyYaw);
     const float cosine = std::cos(bodyYaw);
@@ -324,9 +336,14 @@ void PunchArm::BeginPunch(const Vector3& playerPosition, float bodyYaw) {
     const float differenceX = target.x - home.x;
     const float differenceZ = target.z - home.z;
     const float length = std::hypot(differenceX, differenceZ);
-    punchDirection_ = length > 0.00001f
+    return length > 0.00001f
         ? Vector3{ differenceX / length, 0.0f, differenceZ / length }
         : Vector3{ sine, 0.0f, cosine };
+}
+
+void PunchArm::BeginPunch(const Vector3& playerPosition, float bodyYaw) {
+    didBeginPunchThisFrame_ = true;
+    punchDirection_ = CalculatePunchDirection(playerPosition, bodyYaw);
     stateTimer_ = 0.0f;
     state_ = PunchArmState::Punching;
 }

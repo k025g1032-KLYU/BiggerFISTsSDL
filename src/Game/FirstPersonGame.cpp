@@ -9,6 +9,10 @@
 #include <cmath>
 #include <utility>
 
+namespace {
+constexpr float kTutorialDefenseTurnDuration = 0.4f;
+}
+
 FirstPersonGame::FirstPersonGame(const GameConfig& config,
     const Vector3& initialEyePosition, const Vector3& targetPosition,
     PlayerCombatConfig combatConfig)
@@ -119,9 +123,19 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
     }
     const bool wasSystemOffline = IsSystemOffline();
     events_ = {};
-    if (input.switchView.pressed)
+    if (!tutorialDefenseFacing_ && input.switchView.pressed)
         camera_.ToggleObservationMode(player_.GetBodyYaw());
-    camera_.UpdateLook(mouseDeltaX, mouseDeltaY);
+    float defenseFacingRatio = 0.0f;
+    if (tutorialDefenseFacing_) {
+        tutorialDefenseFacingElapsed_ = std::min(kTutorialDefenseTurnDuration,
+            tutorialDefenseFacingElapsed_ + static_cast<float>(deltaSeconds));
+        const float progress = tutorialDefenseFacingElapsed_ /
+            kTutorialDefenseTurnDuration;
+        defenseFacingRatio = progress * progress * (3.0f - 2.0f * progress);
+        camera_.SetTutorialDefenseFacingProgress(defenseFacingRatio);
+    } else {
+        camera_.UpdateLook(mouseDeltaX, mouseDeltaY);
+    }
     camera_.UpdateControl(static_cast<float>(deltaSeconds), player_.GetBodyYaw());
     const float armDeltaTime = static_cast<float>(std::min(
         deltaSeconds, static_cast<double>(maxArmDeltaTime_)));
@@ -149,9 +163,14 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
         ultimateState_ == UltimateState::Flying ||
         ultimateState_ == UltimateState::Returning ||
         ultimateState_ == UltimateState::Offline;
-    player_.Update(deltaSeconds, systemOffline ? 0.0f : input.moveX,
-        systemOffline ? 0.0f : -input.moveY,
-        camera_.ShouldBodyFollowCamera() ? camera_.GetYaw() : player_.GetBodyYaw());
+    if (tutorialDefenseFacing_) {
+        player_.UpdateTutorialDefenseFacing(defenseFacingRatio);
+    } else {
+        player_.Update(deltaSeconds, systemOffline ? 0.0f : input.moveX,
+            systemOffline ? 0.0f : -input.moveY,
+            !systemOffline && camera_.ShouldBodyFollowCamera()
+                ? camera_.GetYaw() : player_.GetBodyYaw());
+    }
     const Vector3 playerPosition = player_.GetPosition();
     const float bodyYaw = player_.GetBodyYaw();
     const auto armInput = [&](const PunchArm& arm, bool keyPunchHeld,
@@ -189,7 +208,10 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
         lockArms ? PunchArmInput{false, true} : leftInput, allowNewCharge);
     rightArm_.Update(armDeltaTime, playerPosition, bodyYaw,
         lockArms ? PunchArmInput{false, true} : rightInput, allowNewCharge);
+    const bool meleeHeld = input.shiftDown || input.leftPunchKeyDown ||
+        input.rightPunchKeyDown;
     if (ultimateEnabled_ && ultimateState_ == UltimateState::Idle &&
+        !meleeHeld &&
         leftInput.rocketHeld && rightInput.rocketHeld &&
         leftArm_.GetState() == PunchArmState::Charged &&
         rightArm_.GetState() == PunchArmState::Charged &&
@@ -250,7 +272,19 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
     }
 }
 
+void FirstPersonGame::SetTutorialDefenseFacing(bool enabled) {
+    if (enabled == tutorialDefenseFacing_) return;
+    tutorialDefenseFacing_ = enabled;
+    tutorialDefenseFacingElapsed_ = 0.0f;
+    if (enabled) {
+        camera_.BeginTutorialDefenseFacing();
+        player_.BeginTutorialDefenseFacing();
+    }
+}
+
 void FirstPersonGame::ResetCombatState() {
+    tutorialDefenseFacing_ = false;
+    tutorialDefenseFacingElapsed_ = 0.0f;
     player_.Reset({initialEyePosition_.x,
         initialEyePosition_.y - FirstPersonTuning::kEyeHeight,
         initialEyePosition_.z});
@@ -295,7 +329,7 @@ void FirstPersonGame::ResolveTargetHits() {
     }
 }
 
-void FirstPersonGame::UpdateUltimate(float seconds, const GameInput&,
+void FirstPersonGame::UpdateUltimate(float seconds, const GameInput& input,
     const PunchArmInput& leftInput, const PunchArmInput& rightInput,
     bool& lockArms) {
     ultimateDamageActiveThisFrame_ = false;
@@ -304,9 +338,12 @@ void FirstPersonGame::UpdateUltimate(float seconds, const GameInput&,
         return;
     }
     const bool bothHeld = leftInput.rocketHeld && rightInput.rocketHeld;
+    const bool meleeHeld = input.shiftDown || input.leftPunchKeyDown ||
+        input.rightPunchKeyDown;
     if (ultimateState_ == UltimateState::Forming ||
         ultimateState_ == UltimateState::Ready) {
-        if (ultimateState_ == UltimateState::Forming && !bothHeld) {
+        if (ultimateState_ == UltimateState::Forming &&
+            (!bothHeld || meleeHeld)) {
             ultimateState_ = UltimateState::Idle;
             ultimateChargeTimer_ = 0.0f;
             return;

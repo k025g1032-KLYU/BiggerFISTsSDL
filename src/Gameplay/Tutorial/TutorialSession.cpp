@@ -59,7 +59,17 @@ GameInput TutorialSession::FilterInput(GameInput input) const {
     } else if (step_ == TutorialStep::Punch) {
         input.allowRocketCharge = false;
         input.dodge = {};
-    } else if (step_ == TutorialStep::RocketPunch || step_ == TutorialStep::Defense) {
+    } else if (step_ == TutorialStep::RocketPunch) {
+        input.dodge = {};
+    } else if (step_ == TutorialStep::Defense) {
+        input.moveX = input.moveY = 0.0f;
+        input.lookX = input.lookY = 0.0f;
+        input.leftPunchKeyDown = input.rightPunchKeyDown = false;
+        input.leftMouseDown = input.rightMouseDown = false;
+        input.leftGamepadRocketDown = input.rightGamepadRocketDown = false;
+        input.allowRocketCharge = false;
+        input.switchView = {};
+        input.toggleThirdPerson = {};
         input.dodge = {};
     }
     return input;
@@ -163,7 +173,7 @@ void TutorialSession::Update(float seconds, const GameInput& input,
         }
         break;
     case TutorialStep::Defense:
-        if (player.playerHit || player.defenseIntercepted) CompleteStep();
+        if (player.shieldAbsorbed) CompleteStep();
         break;
     case TutorialStep::Dodge:
         if (player.dodgeStarted) CompleteStep();
@@ -214,7 +224,7 @@ const char* TutorialSession::GetInstruction() const {
     case TutorialStep::Mobility: return "WASD / LEFT STICK: MOVE; MOUSE / RIGHT STICK: LOOK";
     case TutorialStep::Punch: return "SHIFT + LMB / RMB OR TRIGGERS: HIT BOTH TARGETS";
     case TutorialStep::RocketPunch: return "LMB / RMB OR SHOULDERS: HIT BOTH TARGETS";
-    case TutorialStep::Defense: return "SHIELD DEFENSE: INCOMING PROJECTILE";
+    case TutorialStep::Defense: return "HOLD POSITION. WATCH THE SHIELD ABSORB THE HIT.";
     case TutorialStep::Dodge: return "SPACE / A: DODGE";
     case TutorialStep::Complete: return "SYSTEM ALL GREEN - ENTER / START TO CONTINUE";
     }

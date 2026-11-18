@@ -1,5 +1,5 @@
 param(
-    [string]$Version = 'beta.1',
+    [string]$Version = 'beta.3',
     [string]$BuildDirectory = ''
 )
 
@@ -16,6 +16,12 @@ $archive = [IO.Path]::GetFullPath((Join-Path $distRoot "$packageName.zip"))
 
 if ($Version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
     throw 'Version may contain only letters, numbers, periods, underscores, and hyphens.'
+}
+$cmakeCache = Join-Path (Split-Path -Parent $buildRoot) 'CMakeCache.txt'
+if (-not (Test-Path -LiteralPath $cmakeCache -PathType Leaf) -or
+    -not ((Get-Content -LiteralPath $cmakeCache) -contains
+        "BIGGERFISTS_BUILD_LABEL:STRING=$Version")) {
+    throw "Configure CMake with -DBIGGERFISTS_BUILD_LABEL=$Version before packaging."
 }
 if (-not $stage.StartsWith($distRoot + [IO.Path]::DirectorySeparatorChar,
         [StringComparison]::OrdinalIgnoreCase)) {

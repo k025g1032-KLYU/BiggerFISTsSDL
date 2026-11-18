@@ -28,7 +28,8 @@ public:
     void ClearDynamic();
     void SyncCockpit(const FirstPersonGame& game, const BattleAssetCatalog& assets,
         bool visible, const CockpitActivation& activation,
-        bool cockpitHidden = false, bool emergency = false);
+        bool cockpitHidden = false, bool emergency = false,
+        bool cockpitBodyless = false);
     void SetCombatThirdPerson(const FirstPersonGame& game, bool enabled);
     const ModelScene& GetScene() const { return scene_; }
 

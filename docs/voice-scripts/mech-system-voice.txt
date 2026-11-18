@@ -1,0 +1,44 @@
+Mech System Voice Script
+
+These are the English lines supplied for the eight tutorial system-check cues.
+Keep each two-sentence entry together when generating its replacement WAV.
+
+1. Check start
+Audio file: system/system_check_start.wav
+Initiating hardware check protocol.
+Stand by for pilot input.
+
+2. Visual system
+Audio file: system/system_visual_link_pass.wav
+Visual sweep confirmed.
+Cockpit visual link... online.
+
+3. Mobility system
+Audio file: system/system_mobility_pass.wav
+Mobility control... green.
+Cockpit tracking... normal.
+
+4. Left and right arms
+Audio file: system/system_punch_pass.wav
+Left arm actuator... green.
+Right arm actuator... green.
+
+5. Rocket Punch
+Audio file: system/system_rocket_pass.wav
+Rocket Punch control... green.
+Target lock system... online.
+
+6. Defense system
+Audio file: system/system_defense_pass.wav
+Defense response confirmed.
+Shield system... online.
+
+7. Evasion system
+Audio file: system/system_dodge_pass.wav
+Evasion thrusters... green.
+Control response... confirmed.
+
+8. Check complete
+Audio file: system/system_all_green.wav
+Hardware check protocol complete.
+All systems green.

@@ -40,6 +40,8 @@ bool Press(GameInput& input, const std::string& action) {
     else if (action == "switchView") state = &input.switchView;
     else if (action == "ThirdPerson") state = &input.toggleThirdPerson;
     else if (action == "CycleCockpitModel") state = &input.cycleCockpitModel;
+    else if (action == "ToggleCockpitVariant") state = &input.cycleCockpitModel;
+    else if (action == "ToggleAimGuideMode") state = &input.toggleAimGuideMode;
     else if (action == "ToggleData") state = &input.toggleCombatData;
     else if (action == "dodge") state = &input.dodge;
     else if (action == "reset") state = &input.resetTarget;
@@ -54,6 +56,7 @@ bool Press(GameInput& input, const std::string& action) {
 
 bool SetPractice(GameInput& input, std::string_view name) {
     if (name == "ThirdPerson" || name == "CycleCockpitModel" ||
+        name == "ToggleCockpitVariant" ||
         name == "ToggleData") {
         return Press(input, std::string(name));
     }

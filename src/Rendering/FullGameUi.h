@@ -2,10 +2,12 @@
 
 #include "Game/GameFlow.h"
 #include "Rendering/CombatRadar.h"
+#include "Rendering/CombatAimGuide.h"
 
 class TutorialSession;
 class TutorialEncounter;
 class TutorialIntroPresentation;
+class TutorialHudReveal;
 class CombatSession;
 class FirstPersonGame;
 class UiDrawList;
@@ -20,4 +22,7 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
     int outputWidth = 1280, int outputHeight = 720,
     const TutorialEncounter* tutorialEncounter = nullptr,
     RadarDisplayMode radarMode = RadarDisplayMode::Both,
-    const TutorialIntroPresentation* tutorialIntro = nullptr);
+    const TutorialIntroPresentation* tutorialIntro = nullptr,
+    const TutorialHudReveal* tutorialHudReveal = nullptr,
+    AimGuideMode aimGuideMode = AimGuideMode::CrossAndCoverage,
+    bool combatThirdPerson = false);

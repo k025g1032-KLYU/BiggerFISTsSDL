@@ -125,6 +125,14 @@ int main(int, char**) {
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_B));
     success &= Expect(defaults.Evaluate(input).cycleRadarMode.pressed,
         "B must cycle the radar display");
+    input.BeginFrame();
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_TAB));
+    success &= Expect(defaults.Evaluate(input).toggleAimGuideMode.pressed,
+        "Tab switches between aim-guide modes");
+    input.BeginFrame();
+    success &= Expect(!defaults.Evaluate(input).toggleAimGuideMode.pressed,
+        "Holding Tab does not switch modes repeatedly");
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_TAB));
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_B));
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_LSHIFT));
     input.BeginFrame();
@@ -148,9 +156,23 @@ int main(int, char**) {
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_F2));
     input.BeginFrame();
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_F3));
-    success &= Expect(defaults.Evaluate(input).toggleCombatData.pressed,
-        "F3 must map to the shared combat data command");
+    success &= Expect(defaults.Evaluate(input).toggleCombatData.pressed &&
+            !defaults.Evaluate(input).cycleCockpitModel.pressed,
+        "F3 must show combat data without switching the cockpit");
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_F3));
+    input.BeginFrame();
+    SDL_Event shiftedF3 = KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_F3);
+    shiftedF3.key.mod = SDL_KMOD_SHIFT;
+    input.ProcessEvent(shiftedF3);
+    success &= Expect(!defaults.Evaluate(input).toggleCombatData.pressed &&
+            !defaults.Evaluate(input).cycleCockpitModel.pressed,
+        "Shift+F3 must not switch the cockpit or combat data");
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_F3));
+    input.BeginFrame();
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_F12));
+    success &= Expect(!defaults.Evaluate(input).cycleCockpitModel.pressed,
+        "F12 must remain unused because Windows reserves it for debuggers");
+    input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_UP, SDL_SCANCODE_F12));
     input.BeginFrame();
     input.ProcessEvent(KeyEvent(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_F10));
     success &= Expect(defaults.Evaluate(input).toggleTelemetry.pressed,
@@ -332,10 +354,12 @@ int main(int, char**) {
         setButton(SDL_GAMEPAD_BUTTON_SOUTH, true);
         setButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
         setButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+        setButton(SDL_GAMEPAD_BUTTON_DPAD_UP, true);
         state = defaults.Evaluate(input, gamepad);
         success &= Expect(state.toggleCombatData.pressed &&
             state.toggleTelemetry.pressed &&
             state.cycleRadarMode.pressed &&
+            state.toggleAimGuideMode.pressed &&
             state.switchView.pressed && state.battleStart.pressed &&
             state.skip.pressed && state.confirm.pressed &&
             state.dodge.pressed && state.leftGamepadRocketDown &&
@@ -346,6 +370,7 @@ int main(int, char**) {
         success &= Expect(!state.toggleCombatData.pressed &&
             !state.toggleTelemetry.pressed &&
             !state.cycleRadarMode.pressed &&
+            !state.toggleAimGuideMode.pressed &&
             !state.switchView.pressed && !state.battleStart.pressed,
             "Held gamepad buttons must not repeat press edges");
         input.ProcessEvent(focusLost);
@@ -361,6 +386,7 @@ int main(int, char**) {
         setButton(SDL_GAMEPAD_BUTTON_SOUTH, false);
         setButton(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
         setButton(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false);
+        setButton(SDL_GAMEPAD_BUTTON_DPAD_UP, false);
         setAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
         setAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
         defaults.Evaluate(input, gamepad);

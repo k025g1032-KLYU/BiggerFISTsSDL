@@ -111,9 +111,23 @@ int main() {
     tutorial.Update(1.0f / 60.0f, {}, player, false, true);
     success &= Check(tutorial.IsDefenseInstructionComplete(),
         "Later reminder voice does not delay subsequent training missiles");
+    const GameInput defenseInput = tutorial.FilterInput(fullInput);
+    success &= Check(defenseInput.moveX == 0.0f &&
+        defenseInput.moveY == 0.0f && !defenseInput.leftPunchKeyDown &&
+        !defenseInput.rightMouseDown && !defenseInput.allowRocketCharge &&
+        !defenseInput.dodge.pressed,
+        "Defense locks movement and attacks while the shield is demonstrated");
     player.playerHit = true;
+    player.defenseIntercepted = true;
     tutorial.Update(1.0f / 60.0f, {}, player);
+    success &= Check(tutorial.GetStep() == TutorialStep::Defense &&
+        !tutorial.IsConfirming(),
+        "Defense does not complete from HP damage or an intercepted missile");
     player.playerHit = false;
+    player.defenseIntercepted = false;
+    player.shieldAbsorbed = true;
+    tutorial.Update(1.0f / 60.0f, {}, player);
+    player.shieldAbsorbed = false;
     Wait(tutorial, player);
     success &= Check(tutorial.GetStep() == TutorialStep::Dodge,
         "shield hit advances to Dodge");

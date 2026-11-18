@@ -501,6 +501,36 @@ int main() {
         !dynamicGame.GetEvents().playerHits[1].bossNeedleHit,
         "Multiple hits in one fixed step retain their individual audio sources");
 
+    FirstPersonGame defenseGame(GameConfig{}, scene.cameraPosition,
+        scene.models.front().position);
+    GameInput moving{};
+    moving.moveY = -1.0f;
+    for (int tick = 0; tick < 20; ++tick)
+        defenseGame.Update(1.0 / 60.0, moving, tick == 0 ? 700.0f : 0.0f, 0.0f);
+    const Vector3 defensePosition = defenseGame.GetPlayer().GetPosition();
+    const float initialDefenseYaw = defenseGame.GetCamera().GetYaw();
+    defenseGame.SetTutorialDefenseFacing(true);
+    for (int tick = 0; tick < 12; ++tick)
+        defenseGame.Update(1.0 / 60.0, moving, 200.0f, 100.0f);
+    success &= Expect(Near(defenseGame.GetPlayer().GetPosition().x,
+            defensePosition.x) &&
+        Near(defenseGame.GetPlayer().GetPosition().z, defensePosition.z) &&
+        std::abs(defenseGame.GetCamera().GetYaw()) <
+            std::abs(initialDefenseYaw) &&
+        std::abs(defenseGame.GetCamera().GetYaw()) > 0.01f,
+        "Defense freezes existing momentum and smoothly turns toward +Z");
+    for (int tick = 0; tick < 12; ++tick)
+        defenseGame.Update(1.0 / 60.0, moving, 200.0f, 100.0f);
+    success &= Expect(Near(defenseGame.GetCamera().GetYaw(), 0.0f) &&
+        Near(defenseGame.GetCamera().GetPitch(), 0.0f) &&
+        Near(defenseGame.GetPlayer().GetBodyYaw(), 0.0f) &&
+        Near(defenseGame.GetPlayer().GetPosition().z, defensePosition.z),
+        "Defense locks camera, body and position at the forward direction");
+    defenseGame.SetTutorialDefenseFacing(false);
+    defenseGame.Update(1.0 / 60.0, moving, 0.0f, 0.0f);
+    success &= Expect(defenseGame.GetPlayer().GetPosition().z > defensePosition.z,
+        "Movement resumes after the Defense demonstration");
+
     if (success) {
         std::puts("PASS: first-person movement, independent punches, Target damage and reset");
     }

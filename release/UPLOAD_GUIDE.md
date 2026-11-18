@@ -1,6 +1,6 @@
 # itch.io 上傳步驟（由開發者操作）
 
-開始前確認 `ASSET_RIGHTS.md` 的第三方音效來源，並先處理免費版 ElevenLabs 系統語音，
+開始前確認 `ASSET_RIGHTS.md` 的第三方音效來源及 Kokoro 系統語音替換結果，
 並查看 `RELEASE_CHECKLIST.md` 的測試結果。不要上傳整個 `build/Release`。
 
 1. 登入 itch.io，進入 Dashboard，選擇 **Create new project**。
@@ -11,7 +11,7 @@
    裡的第三方來源及系統語音替換結果，並完成 AI 語音揭露。
 5. 上傳 `cover-630x500.png` 作為封面；從 `screenshots/` 選 3–5 張實際
    遊戲畫面。確認畫面對應這次要上傳的版本。
-6. 上傳 `dist/BiggerFISTs-beta.1-windows-x64.zip`，標記 Windows。
+6. 上傳 `dist/BiggerFISTs-beta.3-windows-x64.zip`，標記 Windows。
    ZIP 根目錄應可看到 `BiggerFISTsSDL.exe`、`.itch.toml`、`SDL3.dll`、
    `assets/`、`shaders/` 和設定檔。不要上傳 `release/` 源文件或測試執行檔。
 7. 先儲存為 **Draft**，檢查頁面文字、圖片、價格、平台和下載檔。

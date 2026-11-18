@@ -32,6 +32,7 @@ struct GameInput {
     ActionState toggleCombatData{};
     ActionState toggleTelemetry{};
     ActionState cycleRadarMode{};
+    ActionState toggleAimGuideMode{};
     ActionState dodge{};
     ActionState testProjectileHit{};
     ActionState testChargeHit{};

@@ -27,16 +27,22 @@ Additional effects:
   https://freesound.org/people/Kinoton/sounds/427823/
 - Sci-fi riser synth whoosh by feastingfrog, CC0
   https://freesound.org/people/feastingfrog/sounds/760190/
+- Whoosh - 70cm metal pipe - OS ST 1 by Sadiquecat, CC0
+  https://freesound.org/people/Sadiquecat/sounds/855833/
+- The shipped sharp whoosh and Boss riser are edited cuts of those CC0 clips.
+- The normal-punch whoosh is also an edited cut. Its archived clip matches
+  Sadiquecat's page metadata and file properties; remote PCM was not compared.
 - Radio Beep 2 by backroomsaudiouoloads, under the Pixabay Content License
   https://pixabay.com/sound-effects/technology-radio-beep-2-487087/
 
 Pixabay Content License summary:
 https://pixabay.com/service/license-summary/
 
-The system explanation voice was generated with ElevenLabs on its free tier.
-Other sound effects may include AI-assisted work. This package is a review
-candidate and must not be published with that free-tier voice. The radio beep
-source above was identified by the developer; its original MP3 was not
-available for direct comparison.
+The English system explanation voice was generated with Kokoro-82M by hexgrad:
+https://huggingface.co/hexgrad/Kokoro-82M
+https://huggingface.co/spaces/hexgrad/Kokoro-TTS
+The model and official demo are marked Apache-2.0. Other sound effects may
+include AI-assisted work. The radio beep source above was identified by the
+developer; its original MP3 was not available for direct comparison.
 
 SDL3 license: licenses/SDL3-LICENSE.txt

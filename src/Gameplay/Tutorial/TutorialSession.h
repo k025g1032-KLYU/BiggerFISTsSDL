@@ -15,6 +15,7 @@ struct TutorialObservation {
     bool leftFistAway = false;
     bool rightFistAway = false;
     bool playerHit = false;
+    bool shieldAbsorbed = false;
     bool defenseIntercepted = false;
     bool dodgeStarted = false;
 };

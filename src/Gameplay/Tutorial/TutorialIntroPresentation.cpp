@@ -77,7 +77,7 @@ const char* TutorialIntroPresentation::GetSubtitleLine1() const {
     case TutorialStep::Mobility: return "MOVE THE UNIT.";
     case TutorialStep::Punch: return "THE ARMS WORK INDEPENDENTLY.";
     case TutorialStep::RocketPunch: return "NEXT, ROCKET PUNCH.";
-    case TutorialStep::Defense: return "TRAINING MISSILE INBOUND.";
+    case TutorialStep::Defense: return "HOLD POSITION.";
     case TutorialStep::Dodge: return "LAST CHECK: DODGE BOOST.";
     case TutorialStep::Complete: return "THE UNIT IS READY.";
     }
@@ -98,7 +98,7 @@ const char* TutorialIntroPresentation::GetSubtitleLine2() const {
     case TutorialStep::Mobility: return "CHECK YOUR VIEW CONTROLS TOO.";
     case TutorialStep::Punch: return "HIT THE TARGETS WITH BOTH FISTS.";
     case TutorialStep::RocketPunch: return "LAUNCH BOTH FISTS AND WATCH";
-    case TutorialStep::Defense: return "INTERCEPT IT OR TAKE IT";
+    case TutorialStep::Defense: return "TRAINING MISSILE INBOUND.";
     case TutorialStep::Dodge: return "ACTIVATE IT AND FEEL";
     case TutorialStep::Complete: return "WE HAVE SPARE TARGETS,";
     }
@@ -114,7 +114,7 @@ const char* TutorialIntroPresentation::GetSubtitleLine3() const {
     }
     switch (personnelStep_) {
     case TutorialStep::RocketPunch: return "THEM RETURN.";
-    case TutorialStep::Defense: return "ON THE SHIELD.";
+    case TutorialStep::Defense: return "WATCH THE SHIELD ABSORB IT.";
     case TutorialStep::Dodge: return "THE RESPONSE.";
     case TutorialStep::Complete: return "SO GO AHEAD AND PRACTICE.";
     default: return "";

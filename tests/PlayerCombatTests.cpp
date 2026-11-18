@@ -264,13 +264,21 @@ int main(int argc, char** argv) {
         game.Update(kStep, forward, 0.0f, 0.0f);
     }
     const Vector3 offlinePosition = game.GetPlayer().GetPosition();
-    for (int frame = 0; frame < 30; ++frame) {
+    const float needleOfflineYaw = game.GetPlayer().GetBodyYaw();
+    const float needleCameraYaw = game.GetCamera().GetYaw();
+    game.Update(kStep, forward, 700.0f, 0.0f);
+    for (int frame = 1; frame < 30; ++frame) {
         game.Update(kStep, forward, 0.0f, 0.0f);
     }
     success &= Expect(std::hypot(game.GetPlayer().GetPosition().x -
             offlinePosition.x, game.GetPlayer().GetPosition().z -
             offlinePosition.z) < 0.0001f,
         "Needle finisher delays and then blocks movement during shutdown");
+    success &= Expect(game.IsSystemOffline() &&
+        std::abs(game.GetCamera().GetYaw() - needleCameraYaw) > 0.1f &&
+        std::abs(game.GetPlayer().GetBodyYaw() - needleOfflineYaw) < 0.0001f &&
+        std::abs(game.GetPlayer().GetPreviousBodyYaw() - needleOfflineYaw) < 0.0001f,
+        "Needle shutdown permits looking but freezes body yaw and interpolation");
     for (int hit = 0; hit < 5; ++hit) {
         game.ReceivePlayerHit(PlayerHitType::Projectile);
     }
@@ -278,6 +286,27 @@ int main(int argc, char** argv) {
         game.GetEvents().playerDefeated,
         "Zero HP exposes defeat without requiring a Game Over scene");
     game.Update(kStep, reset, 0.0f, 0.0f);
+
+    FirstPersonGame practiceOfflineGame(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{}, config);
+    practiceOfflineGame.TriggerPracticeOffline();
+    practiceOfflineGame.Update(kStep, {}, 700.0f, 0.0f);
+    const float practiceOfflineYaw = practiceOfflineGame.GetPlayer().GetBodyYaw();
+    for (int frame = 0; frame < 60; ++frame)
+        practiceOfflineGame.Update(kStep, {}, 0.0f, 0.0f);
+    success &= Expect(practiceOfflineGame.IsSystemOffline() &&
+        std::abs(practiceOfflineGame.GetPlayer().GetBodyYaw() -
+            practiceOfflineYaw) < 0.0001f,
+        "Practice shutdown also holds the robot body direction");
+    for (int frame = 0; frame < 180 &&
+            practiceOfflineGame.IsSystemOffline(); ++frame)
+        practiceOfflineGame.Update(kStep, {}, 0.0f, 0.0f);
+    practiceOfflineGame.Update(kStep, {}, 0.0f, 0.0f);
+    const float practiceRestartTurn = std::abs(
+        practiceOfflineGame.GetPlayer().GetBodyYaw() - practiceOfflineYaw);
+    success &= Expect(!practiceOfflineGame.IsSystemOffline() &&
+        practiceRestartTurn > 0.0001f && practiceRestartTurn < 0.2f,
+        "The body resumes turning gradually after practice restart");
 
     FirstPersonGame movingGame(GameConfig{}, {0.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{{"target", {-1.55f, 4.55f, -10.0f}, 2}}, config);
@@ -334,15 +363,76 @@ int main(int argc, char** argv) {
     }
     success &= Expect(ultimateGame.GetUltimateState() == UltimateState::Forming,
         "Two charged Rocket Punch arms begin Ultimate formation");
-    for (int frame = 0; frame < 180; ++frame) {
+    GameInput cancelFormation = bothRockets;
+    cancelFormation.shiftDown = true;
+    ultimateGame.Update(kStep, cancelFormation, 0.0f, 0.0f);
+    success &= Expect(ultimateGame.GetUltimateState() == UltimateState::Idle &&
+        ultimateGame.GetLeftArm().GetState() == PunchArmState::Charged &&
+        ultimateGame.GetRightArm().GetState() == PunchArmState::Charged,
+        "A melee modifier cancels formation without losing either Rocket charge");
+    ultimateGame.Update(kStep, cancelFormation, 0.0f, 0.0f);
+    success &= Expect(ultimateGame.GetUltimateState() == UltimateState::Idle,
+        "Holding the melee modifier prevents immediate formation reentry");
+    ultimateGame.Update(kStep, bothRockets, 0.0f, 0.0f);
+    success &= Expect(ultimateGame.GetUltimateState() == UltimateState::Forming,
+        "Releasing the melee modifier allows charged Rockets to form again");
+    for (int frame = 0; frame < 181; ++frame) {
         ultimateGame.Update(kStep, bothRockets, 0.0f, 0.0f);
     }
     success &= Expect(ultimateGame.GetUltimateState() == UltimateState::Ready,
         "Ultimate becomes ready after three seconds of formation");
+    GameInput readyMelee = bothRockets;
+    readyMelee.rightPunchKeyDown = true;
+    ultimateGame.Update(kStep, readyMelee, 0.0f, 0.0f);
+    success &= Expect(ultimateGame.GetUltimateState() == UltimateState::Ready,
+        "Melee input does not cancel an already committed Ultimate");
     ultimateGame.Update(kStep, {}, 0.0f, 0.0f);
     success &= Expect(ultimateGame.GetEvents().ultimateLaunched &&
         ultimateGame.GetUltimateState() == UltimateState::Flying,
         "Releasing both charged arms launches the combined fist");
+    const auto checkMeleeBlocker = [&](GameInput rockets, GameInput blocked,
+        const char* description) {
+        FirstPersonGame game(GameConfig{}, {0.0f, 5.85f, 0.0f},
+            std::vector<FirstPersonTarget>{}, config);
+        game.EnableUltimate(true);
+        game.Update(kStep, rockets, 0.0f, 0.0f);
+        for (int frame = 0; frame < 40; ++frame)
+            game.Update(kStep, blocked, 0.0f, 0.0f);
+        const bool heldCharges = game.GetUltimateState() == UltimateState::Idle &&
+            game.GetLeftArm().GetState() == PunchArmState::Charged &&
+            game.GetRightArm().GetState() == PunchArmState::Charged &&
+            game.GetLeftArm().GetAttackType() == PunchArmAttackType::RocketPunch &&
+            game.GetRightArm().GetAttackType() == PunchArmAttackType::RocketPunch &&
+            !game.GetEvents().ultimateLaunched;
+        game.Update(kStep, rockets, 0.0f, 0.0f);
+        const bool resumed = game.GetUltimateState() == UltimateState::Forming;
+        game.Update(kStep, blocked, 0.0f, 0.0f);
+        const bool canceled = game.GetUltimateState() == UltimateState::Idle &&
+            game.GetLeftArm().GetState() == PunchArmState::Charged &&
+            game.GetRightArm().GetState() == PunchArmState::Charged;
+        game.Update(kStep, rockets, 0.0f, 0.0f);
+        return Expect(heldCharges && resumed && canceled &&
+            game.GetUltimateState() == UltimateState::Forming, description);
+    };
+    GameInput blockedRockets = bothRockets;
+    blockedRockets.shiftDown = true;
+    success &= checkMeleeBlocker(bothRockets, blockedRockets,
+        "Shift holds two charged Rockets apart until released");
+    blockedRockets = bothRockets;
+    blockedRockets.leftPunchKeyDown = true;
+    success &= checkMeleeBlocker(bothRockets, blockedRockets,
+        "Left melee input holds two charged Rockets apart until released");
+    blockedRockets = bothRockets;
+    blockedRockets.rightPunchKeyDown = true;
+    success &= checkMeleeBlocker(bothRockets, blockedRockets,
+        "Right melee input holds two charged Rockets apart until released");
+    GameInput gamepadRockets{};
+    gamepadRockets.leftGamepadRocketDown = true;
+    gamepadRockets.rightGamepadRocketDown = true;
+    GameInput gamepadBlocked = gamepadRockets;
+    gamepadBlocked.leftPunchKeyDown = true;
+    success &= checkMeleeBlocker(gamepadRockets, gamepadBlocked,
+        "A gamepad trigger holds two charged Rockets apart until released");
     ultimateGame.Update(kStep, {}, 0.0f, 0.0f);
     success &= Expect(ultimateGame.IsUltimateDamageActiveThisFrame() &&
         ultimateGame.GetUltimatePosition().z >
@@ -359,9 +449,16 @@ int main(int argc, char** argv) {
     }
     success &= Expect(sawShutdownEvent && ultimateGame.IsSystemOffline(),
         "Ultimate emits one system shutdown after recoil");
+    const float ultimateOfflineYaw = ultimateGame.GetPlayer().GetBodyYaw();
+    ultimateGame.Update(kStep, {}, 700.0f, 0.0f);
+    success &= Expect(ultimateGame.IsSystemOffline() &&
+        std::abs(ultimateGame.GetPlayer().GetBodyYaw() -
+            ultimateOfflineYaw) < 0.0001f,
+        "Ultimate shutdown does not rotate the robot with the camera");
     bool sawUltimateSplit = false;
     bool sawUltimateShutdown = false;
     bool sawUltimateReturn = false;
+    bool ultimateYawStayedStill = true;
     for (int frame = 0; frame < 720 &&
             ultimateGame.GetUltimateState() != UltimateState::Idle; ++frame) {
         ultimateGame.Update(kStep, {}, 0.0f, 0.0f);
@@ -375,12 +472,23 @@ int main(int argc, char** argv) {
         }
         sawUltimateShutdown |= ultimateGame.IsSystemOffline();
         sawUltimateReturn |= ultimateGame.GetEvents().ultimateReturned;
+        if (ultimateGame.IsSystemOffline())
+            ultimateYawStayedStill &= std::abs(
+                ultimateGame.GetPlayer().GetBodyYaw() -
+                ultimateOfflineYaw) < 0.0001f;
     }
     success &= Expect(sawUltimateSplit && sawUltimateShutdown &&
+        ultimateYawStayedStill &&
         sawUltimateReturn && ultimateGame.GetUltimateState() == UltimateState::Idle &&
         ultimateGame.GetLeftArm().GetState() == PunchArmState::Ready &&
         ultimateGame.GetRightArm().GetState() == PunchArmState::Ready,
         "Ultimate returns both fists and finishes system offline recovery");
+    const float yawBeforeRestartTurn = ultimateGame.GetPlayer().GetBodyYaw();
+    ultimateGame.Update(kStep, {}, 0.0f, 0.0f);
+    const float restartTurn = std::abs(
+        ultimateGame.GetPlayer().GetBodyYaw() - yawBeforeRestartTurn);
+    success &= Expect(restartTurn > 0.0001f && restartTurn < 0.2f,
+        "Ultimate restart resumes gradual body turning toward the view");
 
     ModelScene scene;
     scene.models.clear();

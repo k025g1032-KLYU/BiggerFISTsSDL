@@ -50,12 +50,16 @@ int main() {
 
     std::istringstream legacyChecks(
         "practice 1 ThirdPerson\npractice 2 CycleCockpitModel\n"
-        "practice 3 ToggleData\npress 4 ThirdPerson\n");
+        "practice 3 ToggleData\npress 4 ThirdPerson\n"
+        "press 4 ToggleAimGuideMode\n"
+        "press 4 ToggleCockpitVariant\n");
     success &= Check(replay.Parse(legacyChecks, "legacy.txt", 5, error) &&
         replay.GetFrame(1).toggleThirdPerson.pressed &&
         replay.GetFrame(2).cycleCockpitModel.pressed &&
         replay.GetFrame(3).toggleCombatData.pressed &&
         replay.GetFrame(4).toggleThirdPerson.pressed &&
+        replay.GetFrame(4).toggleAimGuideMode.pressed &&
+        replay.GetFrame(4).cycleCockpitModel.pressed &&
         replay.GetFrame(3).practiceCommand == PracticeCommand::None,
         "legacy practice checks must map to the shared inspection actions");
 

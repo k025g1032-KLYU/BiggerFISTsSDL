@@ -220,21 +220,35 @@ bool VerifyCockpitMount() {
         std::vector<FirstPersonTarget>{});
     BattleAssetCatalog assets;
     ModelInstance prototype{};
+    prototype.meshIndex = 1;
+    prototype.scaleAxes = {2.4f, 1.8f, 2.8f};
+    prototype.position = {0.0f, 0.0f, 0.0f};
     assets.Add("cockpit", prototype);
+    prototype.meshIndex = 2;
+    assets.Add("cockpit_bodyless", prototype);
     FirstPersonScenePresenter presenter(ModelScene{});
     const auto check = [&](CockpitActivation activation, bool emergency,
             float expectedHeight) {
-        presenter.Sync(player);
-        presenter.SyncCockpit(player, assets, true, activation, 0, emergency);
-        const ModelScene& scene = presenter.GetScene();
-        const ModelInstance* cockpit = FindModelById(scene, "fullgame_cockpit");
-        const ModelInstance* helmet = FindModelById(scene, "fullgame_helmet");
-        return cockpit && !helmet &&
-            std::abs(scene.cameraPosition.y - expectedHeight) < 0.0001f &&
-            std::abs(cockpit->position.y - expectedHeight) < 0.0001f &&
-            std::abs((scene.cameraTarget.y - scene.cameraPosition.y) -
-                (player.GetCamera().GetTarget().y -
-                    player.GetCamera().GetPosition().y)) < 0.0001f;
+        for (bool bodyless : {false, true}) {
+            presenter.Sync(player);
+            presenter.SyncCockpit(player, assets, true, activation,
+                false, emergency, bodyless);
+            const ModelScene& scene = presenter.GetScene();
+            const ModelInstance* cockpit = FindModelById(scene, "fullgame_cockpit");
+            const ModelInstance* helmet = FindModelById(scene, "fullgame_helmet");
+            if (!cockpit || helmet || cockpit->meshIndex != (bodyless ? 2u : 1u) ||
+                std::abs(scene.cameraPosition.y - expectedHeight) >= 0.0001f ||
+                std::abs(cockpit->position.y - expectedHeight) >= 0.0001f ||
+                std::abs(cockpit->position.z) >= 0.0001f ||
+                cockpit->scaleAxes.x != 2.4f || cockpit->scaleAxes.y != 1.8f ||
+                cockpit->scaleAxes.z != 2.8f ||
+                cockpit->lightingMode != ModelLightingMode::CockpitInterior ||
+                std::abs((scene.cameraTarget.y - scene.cameraPosition.y) -
+                    (player.GetCamera().GetTarget().y -
+                        player.GetCamera().GetPosition().y)) >= 0.0001f)
+                return false;
+        }
+        return true;
     };
     return check({0.0f, 0.0f, 0.0f, 0.0f}, false, 2.95f) &&
         check({0.5f, 0.25f, 0.5f, 0.5f}, false, 4.325f) &&
@@ -243,7 +257,7 @@ bool VerifyCockpitMount() {
         check({}, true, 5.85f) &&
         ([&] {
             presenter.Sync(player);
-            presenter.SyncCockpit(player, assets, true, {}, 1);
+            presenter.SyncCockpit(player, assets, true, {}, true, false, true);
             return !FindModelById(presenter.GetScene(), "fullgame_cockpit") &&
                 !FindModelById(presenter.GetScene(), "fullgame_helmet");
         }());

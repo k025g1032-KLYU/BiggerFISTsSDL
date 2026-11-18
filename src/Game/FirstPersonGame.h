@@ -75,6 +75,7 @@ public:
     void ResolveTargetHits();
     void ResetCombatState();
     void UpdateLookOnly(float mouseDeltaX, float mouseDeltaY);
+    void SetTutorialDefenseFacing(bool enabled);
     bool SpawnTarget(const FirstPersonTarget& target);
     bool MoveTarget(std::string_view id, const Vector3& position);
     bool RemoveTarget(std::string_view id);
@@ -154,6 +155,8 @@ private:
     std::vector<FirstPersonTarget> targets_;
     std::vector<FirstPersonTarget> initialTargets_;
     bool warmBackground_ = false;
+    bool tutorialDefenseFacing_ = false;
+    float tutorialDefenseFacingElapsed_ = 0.0f;
     double elapsedSeconds_ = 0.0;
     float maxArmDeltaTime_ = 0.05f;
     FirstPersonEvents events_{};

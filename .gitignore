@@ -2,3 +2,6 @@
 /dist/
 /telemetry/node_modules/
 /telemetry/.wrangler/
+# Local voice-generation sources and superseded recordings are not runtime assets.
+/assets/sound/Tutorial/system/ElevenLabs/
+/assets/sound/Tutorial/system/Kokoro/

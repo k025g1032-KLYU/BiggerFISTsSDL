@@ -1,0 +1,46 @@
+Arsenal Chief Tutorial Voice Script
+
+These are the planned Japanese lines and corresponding English subtitles supplied
+for the tutorial contact. The subtitles are not a transcription of the WAVs.
+
+1. Contact established
+Japanese: こちら工廠長。機体の最終確認を始める。聞こえるか？
+English subtitle: ARSENAL CHIEF HERE. BEGINNING FINAL SYSTEM CHECKS. DO YOU READ ME?
+
+2. Look toward the Base
+Japanese: あれが基地だ。今回、お前が守る場所だ。
+English subtitle: THAT IS THE BASE. YOUR JOB IS TO DEFEND IT.
+
+3. Generator rise and shield activation
+Japanese: 発生器が基地のシールドを支えている。動作を確認……よし、正常だ。
+English subtitle: THE GENERATOR POWERS THE BASE SHIELD. SYSTEM CHECK... ALL CLEAR.
+
+4. Visual Link
+Japanese: まず周囲を見渡してくれ。確認できたら、操縦視界につなごう。
+English subtitle: SCAN YOUR SURROUNDINGS. THEN CONNECT THE COCKPIT VIEW.
+
+5. Mobility
+Japanese: 機体を動かしてみてくれ。視界の操作も忘れるなよ。
+English subtitle: MOVE THE UNIT. CHECK YOUR VIEW CONTROLS TOO.
+
+6. Punch
+Japanese: 両腕は別々に動く。左右それぞれの拳で、標的を叩いてくれ。
+English subtitle: THE ARMS WORK INDEPENDENTLY. HIT THE TARGETS WITH BOTH FISTS.
+
+7. Rocket Punch
+Japanese: 次はロケットパンチだ。両腕を射出して、戻るまで確認してくれ。
+English subtitle: NEXT, ROCKET PUNCH. LAUNCH BOTH FISTS AND WATCH THEM RETURN.
+
+8. Defense
+Japanese: 訓練弾を出すぞ。迎撃するか、シールドで受けてくれ。
+English subtitle: TRAINING MISSILE INBOUND. INTERCEPT IT OR TAKE IT ON THE SHIELD.
+
+9. Dodge
+Japanese: 最後は回避ブーストだ。起動して、機体の反応を確かめてくれ。
+English subtitle: LAST CHECK: DODGE BOOST. ACTIVATE IT AND FEEL THE RESPONSE.
+
+10. Free practice
+Japanese: よし、機体は万全だ。標的なら替えがある。遠慮なく試してくれ。
+English subtitle: THE UNIT IS READY. WE HAVE SPARE TARGETS, SO GO AHEAD AND PRACTICE.
+
+絶望の淵で、両腕を伸ばして祈れ。祈りが満ちたら、解き放て。

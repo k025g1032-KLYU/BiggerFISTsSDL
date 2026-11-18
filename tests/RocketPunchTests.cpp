@@ -47,6 +47,8 @@ int main() {
         "Aim preview uses each fist's dock and current body yaw");
     success &= Expect(left.GetRocketFlameScale() == 0.0f,
         "A ready fist has no rocket flame");
+    success &= Expect(!left.GetPunchReachHitbox(kPlayerPosition, 0.0f),
+        "A ready fist has no Punch reach guide");
     left.Update(kStep, kPlayerPosition, 0.0f, {false, true});
     success &= Expect(left.GetState() == PunchArmState::Charging &&
         left.GetAttackType() == PunchArmAttackType::RocketPunch,
@@ -80,6 +82,17 @@ int main() {
     right.Update(kStep, kPlayerPosition, 0.0f, {true, false});
     success &= Expect(left.IsFistAway() && right.GetState() == PunchArmState::Charging,
         "The opposite arm can charge while the rocket fist is away");
+    const auto rightReach = right.GetPunchReachHitbox(kPlayerPosition, 0.0f);
+    const auto turnedReach = right.GetPunchReachHitbox(kPlayerPosition,
+        std::numbers::pi_v<float> * 0.5f);
+    success &= Expect(rightReach && turnedReach &&
+        std::abs(rightReach->radius - FirstPersonTuning::kFistRadius) < 0.0001f &&
+        rightReach->center.z > kPlayerPosition.z &&
+        turnedReach->center.x > kPlayerPosition.x,
+        "Punch reach uses the actual fist radius and follows body yaw");
+    right.Update(kStep, kPlayerPosition, 0.0f, {});
+    success &= Expect(!right.GetPunchReachHitbox(kPlayerPosition, 0.0f),
+        "Cancelling a Punch removes its reach guide");
 
     bool reachedReturn = false;
     for (int frame = 0; frame < 80 && !reachedReturn; ++frame) {

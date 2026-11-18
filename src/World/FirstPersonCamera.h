@@ -15,6 +15,8 @@ public:
     void BeginTutorialVisualCheck() { controlMode_ = CameraControlMode::Observation; }
     void BeginTutorialBaseBriefing();
     void SetTutorialBaseBriefingProgress(float progress);
+    void BeginTutorialDefenseFacing();
+    void SetTutorialDefenseFacingProgress(float progress);
     void BeginTutorialCockpitAlignment(float bodyYaw);
     void AddShake(float strength, float duration);
     void Follow(const Vector3& cameraAnchor, double deltaSeconds,
@@ -42,6 +44,8 @@ private:
     float pitch_ = 0.0f;
     float briefingStartYaw_ = 0.0f;
     float briefingStartPitch_ = 0.0f;
+    float defenseStartYaw_ = 0.0f;
+    float defenseStartPitch_ = 0.0f;
     CameraControlMode controlMode_ = CameraControlMode::Driving;
     float shakeStrength_ = 0.0f;
     float shakeDuration_ = 0.0f;

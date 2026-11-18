@@ -3,6 +3,8 @@
 #include "Math/MathTypes.h"
 #include "Data/PlayerCombatConfig.h"
 
+#include <optional>
+
 enum class PunchArmSide {
     Left,
     Right
@@ -41,6 +43,11 @@ struct RocketAimTrajectory {
     Vector3 direction{};
     float flightDistance = 0.0f;
     float damageDistance = 0.0f;
+};
+
+struct PunchReachHitbox {
+    Vector3 center{};
+    float radius = 0.0f;
 };
 
 class PunchArm {
@@ -84,6 +91,8 @@ public:
         const Vector3& playerPosition, float bodyYaw) const;
     RocketAimTrajectory GetRocketAimTrajectory(
         const Vector3& playerPosition, float bodyYaw) const;
+    std::optional<PunchReachHitbox> GetPunchReachHitbox(
+        const Vector3& playerPosition, float bodyYaw) const;
 
 private:
     enum class RocketReturnPhase {
@@ -99,6 +108,8 @@ private:
     Vector3 CalculateHomePosition(const Vector3& playerPosition, float bodyYaw) const;
     Vector3 CalculateRocketDockPosition(const Vector3& playerPosition, float bodyYaw) const;
     Vector3 CalculateChargePosition(const Vector3& playerPosition, float bodyYaw) const;
+    Vector3 CalculatePunchDirection(const Vector3& playerPosition,
+        float bodyYaw) const;
     Vector3 CalculateReturnEntryPosition(const Vector3& playerPosition, float bodyYaw) const;
     float CalculateRocketMaximumRange(const Vector3& start, const Vector3& direction) const;
     float CalculateRocketBaseAvoidanceDistance(const Vector3& start, const Vector3& direction) const;

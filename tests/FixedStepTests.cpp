@@ -133,6 +133,7 @@ int main() {
     press.cycleCockpitModel.pressed = true;
     press.toggleCombatData.pressed = true;
     press.cycleRadarMode.pressed = true;
+    press.toggleAimGuideMode.pressed = true;
     press.gamepadGameplayInput = true;
     inputBuffer.QueueFrame(press, 12.0f, -6.0f);
     inputBuffer.QueueFrame({}, 0.0f, 0.0f);
@@ -144,6 +145,7 @@ int main() {
         first.game.cycleCockpitModel.pressed &&
         first.game.toggleCombatData.pressed &&
         first.game.cycleRadarMode.pressed &&
+        first.game.toggleAimGuideMode.pressed &&
         first.game.gamepadGameplayInput &&
         !second.game.resetTarget.pressed &&
         !second.game.testChargeHit.pressed &&
@@ -151,6 +153,7 @@ int main() {
         !second.game.cycleCockpitModel.pressed &&
         !second.game.toggleCombatData.pressed &&
         !second.game.cycleRadarMode.pressed &&
+        !second.game.toggleAimGuideMode.pressed &&
         !second.game.gamepadGameplayInput &&
         std::abs(first.mouseDeltaX - 6.0f) < 0.0001f &&
         std::abs(second.mouseDeltaX - 6.0f) < 0.0001f &&
@@ -164,6 +167,7 @@ int main() {
     success &= Expect(!afterFocusLoss.game.resetTarget.pressed &&
         !afterFocusLoss.game.testChargeHit.pressed &&
         !afterFocusLoss.game.cycleRadarMode.pressed &&
+        !afterFocusLoss.game.toggleAimGuideMode.pressed &&
         !afterFocusLoss.game.gamepadGameplayInput &&
         afterFocusLoss.mouseDeltaX == 0.0f && afterFocusLoss.mouseDeltaY == 0.0f,
         "Focus loss clears pending actions and mouse motion");

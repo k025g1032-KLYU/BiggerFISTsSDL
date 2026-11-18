@@ -133,6 +133,8 @@ add_executable(BiggerFISTsSDL
     src/Gameplay/Tutorial/TutorialSession.h
     src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
     src/Gameplay/Tutorial/TutorialIntroPresentation.h
+    src/Gameplay/Tutorial/TutorialHudReveal.cpp
+    src/Gameplay/Tutorial/TutorialHudReveal.h
     src/Gameplay/Tutorial/TutorialEncounter.cpp
     src/Gameplay/Tutorial/TutorialEncounter.h
     src/Gameplay/Cockpit/CockpitPresentation.cpp
@@ -148,6 +150,8 @@ add_executable(BiggerFISTsSDL
     src/Rendering/FullGameUi.h
     src/Rendering/CombatRadar.cpp
     src/Rendering/CombatRadar.h
+    src/Rendering/CombatAimGuide.cpp
+    src/Rendering/CombatAimGuide.h
     src/Game/GameFlow.cpp
     src/Game/GameFlow.h
     src/Game/PlayDataReporter.cpp
@@ -186,6 +190,14 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(NOT BIGGERFISTS_BUILD_ID)
     set(BIGGERFISTS_BUILD_ID "dev")
+endif()
+set(BIGGERFISTS_BUILD_LABEL "" CACHE STRING
+    "Optional public build label appended to the telemetry build ID")
+if(BIGGERFISTS_BUILD_LABEL)
+    if(NOT BIGGERFISTS_BUILD_LABEL MATCHES "^[A-Za-z0-9._-]+$")
+        message(FATAL_ERROR "Invalid BIGGERFISTS_BUILD_LABEL")
+    endif()
+    string(APPEND BIGGERFISTS_BUILD_ID "-${BIGGERFISTS_BUILD_LABEL}")
 endif()
 target_compile_definitions(BiggerFISTsSDL PRIVATE
     BIGGERFISTS_BUILD_ID="${BIGGERFISTS_BUILD_ID}"
@@ -588,6 +600,14 @@ add_executable(TutorialIntroPresentationTests EXCLUDE_FROM_ALL
 target_include_directories(TutorialIntroPresentationTests PRIVATE src)
 add_test(NAME TutorialIntroPresentationTests COMMAND TutorialIntroPresentationTests)
 
+add_executable(TutorialHudRevealTests EXCLUDE_FROM_ALL
+    tests/TutorialHudRevealTests.cpp
+    src/Gameplay/Tutorial/TutorialHudReveal.cpp
+    src/Platform/FixedStepClock.cpp
+)
+target_include_directories(TutorialHudRevealTests PRIVATE src)
+add_test(NAME TutorialHudRevealTests COMMAND TutorialHudRevealTests)
+
 add_executable(TutorialEncounterTests EXCLUDE_FROM_ALL
     tests/TutorialEncounterTests.cpp
     src/Gameplay/Tutorial/TutorialEncounter.cpp
@@ -646,8 +666,11 @@ add_test(NAME PresentationReplayTests COMMAND PresentationReplayTests)
 add_executable(FullGameUiTests EXCLUDE_FROM_ALL
     tests/FullGameUiTests.cpp
     src/Gameplay/Tutorial/TutorialIntroPresentation.cpp
+    src/Gameplay/Tutorial/TutorialHudReveal.cpp
     src/Rendering/FullGameUi.cpp
     src/Rendering/CombatRadar.cpp
+    src/Rendering/CombatAimGuide.cpp
+    src/World/ModelScene.cpp
     src/Rendering/UiDrawList.cpp
     src/Rendering/UiLayout.h
     src/Gameplay/Cockpit/CockpitPresentation.cpp
@@ -702,6 +725,7 @@ if(MSVC)
     target_compile_options(GameFlowTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(TutorialSessionTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(TutorialIntroPresentationTests PRIVATE /W4 /utf-8 /EHsc)
+    target_compile_options(TutorialHudRevealTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(TutorialEncounterTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(CockpitPresentationTests PRIVATE /W4 /utf-8 /EHsc)
     target_compile_options(FullGameIntegrationTests PRIVATE /W4 /utf-8 /EHsc)
@@ -734,7 +758,7 @@ add_custom_command(TARGET CombatFeedbackTests POST_BUILD
         $<TARGET_FILE_DIR:CombatFeedbackTests>
 )
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+set(RUNTIME_CONFIG_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/config/gameplay.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/input.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/display.cfg"
@@ -759,7 +783,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-charge.replay"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation-needle.replay"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/telemetry.cfg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/story-pages.cfg"
 )
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${RUNTIME_CONFIG_FILES})
 
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/presentation-combat.replay"
@@ -883,6 +910,24 @@ file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/story-pages.cfg"
     INPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/story-pages.cfg"
 )
+
+# Visual Studio can build the project without re-running CMake. Keep the
+# runtime configuration next to the executable in sync on every build.
+add_custom_target(RuntimeConfigAssets
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+        "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>"
+    VERBATIM
+)
+foreach(configFile IN LISTS RUNTIME_CONFIG_FILES)
+    get_filename_component(configName "${configFile}" NAME)
+    add_custom_command(TARGET RuntimeConfigAssets POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${configFile}"
+            "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/${configName}"
+        VERBATIM
+    )
+endforeach()
+add_dependencies(BiggerFISTsSDL RuntimeConfigAssets)
 
 find_program(GPU_DXC_EXECUTABLE
     NAMES dxc

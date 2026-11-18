@@ -5,6 +5,7 @@
 #include "Gameplay/Tutorial/TutorialSession.h"
 #include "Gameplay/Tutorial/TutorialEncounter.h"
 #include "Gameplay/Tutorial/TutorialIntroPresentation.h"
+#include "Gameplay/Tutorial/TutorialHudReveal.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
 #include "Rendering/UiRenderer.h"
 #include "Rendering/UiLayout.h"
@@ -153,13 +154,28 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
     const TutorialEncounter* tutorialEncounter,
     const CockpitPresentation& cockpit, const ModelScene& scene,
     double elapsedSeconds, bool showBattleStatus, bool combatDataVisible,
-    int outputWidth, int outputHeight, RadarDisplayMode radarMode) {
-    bool base = true;
-    bool armor = !tutorial || tutorial->IsCockpitConnected();
-    bool shields = !tutorial || tutorial->GetStep() >= TutorialStep::Defense;
-    bool leftArm = !tutorial || tutorial->GetStep() >= TutorialStep::Punch;
-    bool rightArm = leftArm;
-    bool dodge = !tutorial || tutorial->GetStep() >= TutorialStep::Dodge;
+    int outputWidth, int outputHeight, RadarDisplayMode radarMode,
+    const TutorialHudReveal* tutorialHudReveal) {
+    const auto revealed = [&](TutorialHudGroup group) {
+        return !tutorial || !tutorialHudReveal ||
+            tutorialHudReveal->IsVisible(group);
+    };
+    const auto animate = [&](TutorialHudGroup group, std::size_t firstCommand) {
+        if (tutorial && tutorialHudReveal)
+            list.MoveRangeTowardCenter(firstCommand, outputWidth, outputHeight,
+                tutorialHudReveal->GetTravelProgress(group));
+    };
+    bool base = revealed(TutorialHudGroup::Base);
+    bool armor = (!tutorial || tutorial->IsCockpitConnected()) &&
+        revealed(TutorialHudGroup::Armor);
+    bool shields = (!tutorial || tutorial->GetStep() >= TutorialStep::Defense) &&
+        revealed(TutorialHudGroup::Shield);
+    bool leftArm = (!tutorial || tutorial->GetStep() >= TutorialStep::Punch) &&
+        revealed(TutorialHudGroup::LeftArm);
+    bool rightArm = (!tutorial || tutorial->GetStep() >= TutorialStep::Punch) &&
+        revealed(TutorialHudGroup::RightArm);
+    bool dodge = (!tutorial || tutorial->GetStep() >= TutorialStep::Dodge) &&
+        revealed(TutorialHudGroup::Dodge);
     bool targets = !tutorial || tutorial->GetStep() >= TutorialStep::RocketPunch;
     if (!tutorial && cockpit.IsStartupActive()) {
         const CockpitHudVisibility visible = cockpit.GetHudVisibility();
@@ -184,6 +200,7 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
         DrawCombatRadar(list, player, battle, tutorial,
             scene.interpolationAlpha, radarMode);
     if (base && (battle || tutorial)) {
+        const std::size_t groupStart = list.GetCommands().size();
         const EnemyCombatConfig defaults{};
         const int shield = battle ? battle->GetGeneratorHitPoints()
             : tutorialEncounter ? tutorialEncounter->GetGeneratorMaximumHitPoints()
@@ -217,9 +234,11 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             list.Text("BASE EXPOSED", CenteredTextX("BASE EXPOSED", 1.0f),
                 61, 1.0f, kRed);
         }
+        animate(TutorialHudGroup::Base, groupStart);
     }
     list.SetPlacement(UiPlacement::LeftEdge);
     if (armor) {
+        const std::size_t groupStart = list.GetCommands().size();
         const auto& vitality = player.GetVitality();
         const float ratio = static_cast<float>(vitality.GetHitPoints()) /
             std::max(1, vitality.GetMaximumHitPoints());
@@ -231,8 +250,10 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             static_cast<int>(std::round(ratio * 10.0f)), 13,
             {0.78f, 0.93f, 1.0f, 0.95f},
             {0.18f, 0.28f, 0.36f, 0.75f});
+        animate(TutorialHudGroup::Armor, groupStart);
     }
     if (shields) {
+        const std::size_t groupStart = list.GetCommands().size();
         const int layers = player.GetVitality().GetShieldLayers();
         const UiColor shieldColor = layers >= player.GetVitality().GetMaximumShieldLayers()
             ? UiColor{0.36f, 0.88f, 1.0f, 0.95f}
@@ -254,36 +275,43 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
         list.Rectangle(132, 613, 189 * (full ? 1.0f :
             player.GetVitality().GetShieldRechargeRatio()), 6,
             shieldColor);
+        animate(TutorialHudGroup::Shield, groupStart);
     }
     list.SetPlacement(UiPlacement::Safe);
     if (leftArm || rightArm) {
         if (leftArm) {
-            list.Text("L ARM", 440, 570, 1.3f);
+            const std::size_t groupStart = list.GetCommands().size();
+            list.Text("L ARM", 450, 570, 1.3f);
             list.Text(ArmStatus(player.GetLeftArm().GetState()),
-                440, 598, 1.3f);
-            list.RotatedRectangle(420, 608, 14, 14, 0.7853982f,
+                450, 598, 1.3f);
+            list.RotatedRectangle(430, 608, 14, 14, 0.7853982f,
                 {0.02f, 0.05f, 0.08f, 0.92f});
-            list.RotatedRectangle(420, 608, 8, 8, 0.7853982f,
+            list.RotatedRectangle(430, 608, 8, 8, 0.7853982f,
                 ArmColor(player.GetLeftArm().GetState()));
+            animate(TutorialHudGroup::LeftArm, groupStart);
         }
         if (rightArm) {
-            list.Text("R ARM", 780, 570, 1.3f);
+            const std::size_t groupStart = list.GetCommands().size();
+            list.Text("R ARM", 790, 570, 1.3f);
             list.Text(ArmStatus(player.GetRightArm().GetState()),
-                780, 598, 1.3f);
-            list.RotatedRectangle(760, 608, 14, 14, 0.7853982f,
+                790, 598, 1.3f);
+            list.RotatedRectangle(770, 608, 14, 14, 0.7853982f,
                 {0.02f, 0.05f, 0.08f, 0.92f});
-            list.RotatedRectangle(760, 608, 8, 8, 0.7853982f,
+            list.RotatedRectangle(770, 608, 8, 8, 0.7853982f,
                 ArmColor(player.GetRightArm().GetState()));
+            animate(TutorialHudGroup::RightArm, groupStart);
         }
     }
     if (dodge) {
+        const std::size_t groupStart = list.GetCommands().size();
         const bool ready = player.GetPlayer().IsDodgeReady();
-        list.Text("DODGE", 600, 610, 1.3f);
-        list.Text(ready ? "READY" : "RECHARGING", 600, 638, 1.3f);
-        list.RotatedRectangle(580, 648, 14, 14, 0.7853982f,
+        list.Text("DODGE", 610, 610, 1.3f);
+        list.Text(ready ? "READY" : "RECHARGING", 610, 638, 1.3f);
+        list.RotatedRectangle(590, 648, 14, 14, 0.7853982f,
             {0.02f, 0.05f, 0.08f, 0.92f});
-        list.RotatedRectangle(580, 648, 8, 8, 0.7853982f,
+        list.RotatedRectangle(590, 648, 8, 8, 0.7853982f,
             ready ? kGreen : kRed);
+        animate(TutorialHudGroup::Dodge, groupStart);
     }
     if (showBattleStatus && battle) {
         if (const BattleBoss* boss = battle->GetBoss()) {
@@ -594,7 +622,7 @@ void DrawCombatData(UiDrawList& list, const CombatSession* battle,
     for (const ModelInstance& model : scene.models) {
         cockpit |= model.id == "fullgame_cockpit";
     }
-    std::snprintf(line, sizeof(line), "Cockpit: %s | F2 Toggle",
+    std::snprintf(line, sizeof(line), "Cockpit: %s | F2 Cycle",
         cockpit ? "Visible" : "Hidden");
     list.Text(line, 16, 506);
     std::snprintf(line, sizeof(line),
@@ -612,7 +640,9 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
     bool combatDataVisible, const ModelScene& scene, UiDrawList& list,
     float damageVignetteAlpha, int outputWidth, int outputHeight,
     const TutorialEncounter* tutorialEncounter, RadarDisplayMode radarMode,
-    const TutorialIntroPresentation* tutorialIntro) {
+    const TutorialIntroPresentation* tutorialIntro,
+    const TutorialHudReveal* tutorialHudReveal,
+    AimGuideMode aimGuideMode, bool combatThirdPerson) {
     list.Clear();
     if ((flow.phase == FlowPhase::Tutorial || flow.phase == FlowPhase::Day1 ||
             flow.phase == FlowPhase::Day2 || flow.phase == FlowPhase::Boss) &&
@@ -681,16 +711,26 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
                 if (!briefing && (tutorial || cockpit.IsStartupActive()))
                     DrawHud(list, player, battle, tutorial, tutorialEncounter,
                         cockpit, scene, elapsedSeconds, false,
-                        combatDataVisible, outputWidth, outputHeight, radarMode);
+                        combatDataVisible, outputWidth, outputHeight, radarMode,
+                        tutorialHudReveal);
             } else if (!briefing) {
                 DrawHud(list, player, battle, tutorial, tutorialEncounter,
                     cockpit, scene, elapsedSeconds, true,
-                    combatDataVisible, outputWidth, outputHeight, radarMode);
+                    combatDataVisible, outputWidth, outputHeight, radarMode,
+                    tutorialHudReveal);
+            } else if (tutorialHudReveal &&
+                tutorialHudReveal->IsVisible(TutorialHudGroup::Base)) {
+                DrawHud(list, player, battle, tutorial, tutorialEncounter,
+                    cockpit, scene, elapsedSeconds, false,
+                    combatDataVisible, outputWidth, outputHeight, radarMode,
+                    tutorialHudReveal);
             }
             if (!briefing && !cockpit.IsStartupActive() &&
                 (!battle || battle->IsPractice() ||
                     battle->GetPhase() == BattlePhase::Playing))
-                DrawCombatReticle(list);
+                DrawCombatAimGuide(list, player, scene, outputWidth,
+                    outputHeight, aimGuideMode, combatThirdPerson,
+                    battle, tutorial);
         }
         if (flow.presentation == FlowPresentation::Normal &&
             !(tutorialIntro && tutorialIntro->IsActive()) && !cockpit.IsActive() &&
@@ -736,7 +776,7 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
                     list.Text("SYSTEM ALL GREEN", 360, 168);
                     list.Text("FREE PRACTICE - ALL FUNCTIONS UNLOCKED", 360, 190);
                 } else if (tutorial->GetStep() == TutorialStep::Defense) {
-                    list.Text("INTERCEPT THE MISSILE OR LET THE SHIELD ABSORB IT",
+                    list.Text("HOLD POSITION. WATCH THE SHIELD ABSORB THE HIT.",
                         360, 168);
                 } else if (tutorial->GetStep() == TutorialStep::Dodge) {
                     list.Text("PRESS [SPACE] / [A] TO PERFORM A DASH", 360, 168);

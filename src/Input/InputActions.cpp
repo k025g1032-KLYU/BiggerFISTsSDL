@@ -66,6 +66,9 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
         input.IsKeyPressed(SDL_SCANCODE_B) && !result.shiftDown &&
             (input.GetPressModifiers(SDL_SCANCODE_B) & SDL_KMOD_SHIFT) == 0,
         input.IsKeyReleased(SDL_SCANCODE_B) && !result.shiftDown};
+    result.toggleAimGuideMode = {input.IsKeyDown(SDL_SCANCODE_TAB),
+        input.IsKeyPressed(SDL_SCANCODE_TAB),
+        input.IsKeyReleased(SDL_SCANCODE_TAB)};
     const bool ctrl = input.IsKeyDown(SDL_SCANCODE_LCTRL) ||
         input.IsKeyDown(SDL_SCANCODE_RCTRL);
     if (!ctrl) {
@@ -84,7 +87,10 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
         }
         result.toggleThirdPerson.pressed = pressed(SDL_SCANCODE_F1);
         result.cycleCockpitModel.pressed = pressed(SDL_SCANCODE_F2);
-        result.toggleCombatData.pressed = pressed(SDL_SCANCODE_F3);
+        const bool shiftedF3 =
+            (input.GetPressModifiers(SDL_SCANCODE_F3) & SDL_KMOD_SHIFT) != 0;
+        result.toggleCombatData.pressed =
+            pressed(SDL_SCANCODE_F3) && !shiftedF3;
         if (pressed(SDL_SCANCODE_F5)) result.practiceCommand = PracticeCommand::FullStartup;
         else if (pressed(SDL_SCANCODE_F6)) result.practiceCommand = PracticeCommand::QuickStartup;
         else if (pressed(SDL_SCANCODE_F7)) result.practiceCommand = PracticeCommand::BossStartup;
@@ -144,6 +150,7 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     const ActionState rightStick = button(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
     const ActionState leftStick = button(SDL_GAMEPAD_BUTTON_LEFT_STICK);
     const ActionState back = button(SDL_GAMEPAD_BUTTON_BACK);
+    const ActionState dpadUp = button(SDL_GAMEPAD_BUTTON_DPAD_UP);
     const ActionState leftShoulder = button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
     const ActionState rightShoulder = button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     const float leftX = axis(SDL_GAMEPAD_AXIS_LEFTX);
@@ -165,7 +172,7 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     result.gamepadGameplayInput = leftX != 0.0f || leftY != 0.0f ||
         rightX != 0.0f || rightY != 0.0f || leftTrigger || rightTrigger ||
         leftShoulder.down || rightShoulder.down || south.down ||
-        leftStick.pressed || rightStick.pressed;
+        leftStick.pressed || rightStick.pressed || dpadUp.pressed;
     result.leftPunchKeyDown |= leftTrigger;
     result.rightPunchKeyDown |= rightTrigger;
     result.leftGamepadRocketDown = leftShoulder.down;
@@ -183,6 +190,9 @@ GameInput InputActions::Evaluate(const Input& input, SDL_Gamepad* gamepad,
     result.toggleTelemetry.pressed |= back.pressed;
     result.cycleRadarMode.pressed |= leftStick.pressed;
     result.cycleRadarMode.down |= leftStick.down;
+    result.toggleAimGuideMode.pressed |= dpadUp.pressed;
+    result.toggleAimGuideMode.down |= dpadUp.down;
+    result.toggleAimGuideMode.released |= dpadUp.released;
     previousLeftTrigger_ = leftTrigger;
     previousRightTrigger_ = rightTrigger;
 

@@ -34,12 +34,35 @@ int main(int argc, char** argv) {
     }
     const char* required[] = {"missile_unit", "bomber", "charge_unit", "missile",
         "flame", "floating_bomb", "boss_core", "boss_cone_left", "boss_cone_right",
-        "boss_cone_lower", "boss_crystal_spike", "boss_crystal_cube", "ultimate_fist"};
+        "boss_cone_lower", "boss_crystal_spike", "boss_crystal_cube", "ultimate_fist",
+        "cockpit", "cockpit_bodyless"};
     for (const char* key : required) {
         if (catalog.Find(key) == nullptr || catalog.Find(key)->meshIndex >= meshes.size()) {
             std::printf("FAIL: missing battle asset %s\n", key);
             return 1;
         }
+    }
+    const ModelInstance& fullCockpit = *catalog.Find("cockpit");
+    const ModelInstance& bodylessCockpit = *catalog.Find("cockpit_bodyless");
+    if (fullCockpit.meshIndex == bodylessCockpit.meshIndex ||
+        meshes[fullCockpit.meshIndex].texturePath.filename() != "v4.png" ||
+        meshes[bodylessCockpit.meshIndex].texturePath.filename() != "v4.png" ||
+        meshes[fullCockpit.meshIndex].indices.size() <=
+            meshes[bodylessCockpit.meshIndex].indices.size() ||
+        fullCockpit.scaleAxes.x != 2.4f ||
+        fullCockpit.scaleAxes.y != 1.8f ||
+        fullCockpit.scaleAxes.z != 2.8f ||
+        fullCockpit.scaleAxes.x != bodylessCockpit.scaleAxes.x ||
+        fullCockpit.scaleAxes.y != bodylessCockpit.scaleAxes.y ||
+        fullCockpit.scaleAxes.z != bodylessCockpit.scaleAxes.z ||
+        fullCockpit.position.x != 0.0f ||
+        fullCockpit.position.y != 0.0f ||
+        fullCockpit.position.z != 0.0f ||
+        bodylessCockpit.position.x != 0.0f ||
+        bodylessCockpit.position.y != 0.0f ||
+        bodylessCockpit.position.z != 0.0f) {
+        std::puts("FAIL: cockpit variants must keep the same authored pose");
+        return 1;
     }
     if (catalog.Find("missile_unit")->scaleAxes.x != 0.9f ||
         catalog.Find("bomber")->scaleAxes.x != 1.1f ||

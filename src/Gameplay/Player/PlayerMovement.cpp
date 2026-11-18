@@ -36,6 +36,7 @@ void PlayerMovement::Reset(const Vector3& position) {
     previousPosition_ = position;
     velocity_ = {};
     bodyYaw_ = 0.0f;
+    previousBodyYaw_ = bodyYaw_;
     ClearImpact();
     dodgeState_ = PlayerDodgeState::Ready;
     dodgeTimer_ = 0.0f;
@@ -186,6 +187,7 @@ void PlayerMovement::Update(double deltaSeconds, float moveRight, float moveForw
     const float deltaTime = static_cast<float>(std::min(deltaSeconds, static_cast<double>(maxDeltaTime_)));
     dodgeCooldownRemaining_ = std::max(0.0f, dodgeCooldownRemaining_ - deltaTime);
     previousPosition_ = position_;
+    previousBodyYaw_ = bodyYaw_;
 
     const float sine = std::sin(cameraYaw);
     const float cosine = std::cos(cameraYaw);
@@ -282,6 +284,24 @@ void PlayerMovement::Update(double deltaSeconds, float moveRight, float moveForw
 
     bodyYaw_ = MoveTowardsAngle(bodyYaw_, cameraYaw,
         FirstPersonTuning::kBodyTurnSpeed * deltaTime);
+}
+
+void PlayerMovement::BeginTutorialDefenseFacing() {
+    defenseStartBodyYaw_ = bodyYaw_;
+    velocity_ = {};
+    previousPosition_ = position_;
+    previousBodyYaw_ = bodyYaw_;
+}
+
+void PlayerMovement::UpdateTutorialDefenseFacing(float progress) {
+    const float ratio = std::clamp(progress, 0.0f, 1.0f);
+    previousPosition_ = position_;
+    previousBodyYaw_ = bodyYaw_;
+    velocity_ = {};
+    const float turn = std::remainder(-defenseStartBodyYaw_,
+        2.0f * std::numbers::pi_v<float>);
+    bodyYaw_ = std::remainder(defenseStartBodyYaw_ + turn * ratio,
+        2.0f * std::numbers::pi_v<float>);
 }
 
 void PlayerMovement::ResolveResearchInstituteCollision() {

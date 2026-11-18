@@ -18,6 +18,12 @@ enum class ModelRenderLayer {
     FirstPerson
 };
 
+enum class ModelLightingMode {
+    Standard,
+    Unlit,
+    CockpitInterior
+};
+
 struct ModelInstance {
     std::string id;
     std::size_t meshIndex = 0;
@@ -29,6 +35,7 @@ struct ModelInstance {
     float specularLift = 0.0f;
     float opacity = 1.0f;
     bool transparent = false;
+    ModelLightingMode lightingMode = ModelLightingMode::Standard;
     ModelRenderLayer renderLayer = ModelRenderLayer::World;
     float initialXDegrees = 20.0f;
     float initialYDegrees = 30.0f;

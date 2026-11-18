@@ -4,16 +4,23 @@
 #include "Data/GameConfig.h"
 #include "Gameplay/Cockpit/CockpitPresentation.h"
 #include "Gameplay/Combat/CombatSession.h"
+#include "Gameplay/Player/FirstPersonTuning.h"
 #include "Gameplay/Tutorial/TutorialSession.h"
 #include "Gameplay/Tutorial/TutorialIntroPresentation.h"
+#include "Gameplay/Tutorial/TutorialHudReveal.h"
 #include "Gameplay/Tutorial/TutorialEncounter.h"
 #include "Game/FirstPersonGame.h"
 #include "Rendering/UiRenderer.h"
 #include "Rendering/UiLayout.h"
 #include "World/ModelScene.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
+#include <numbers>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -24,6 +31,112 @@ bool Check(bool condition, const char* name) {
 }
 
 bool Near(float a, float b) { return std::abs(a - b) < 0.001f; }
+
+std::array<float, 3> ProjectAimPoint(const Matrix4x4& matrix,
+    const Vector3& point, int width, int height) {
+    const float input[]{point.x, point.y, point.z, 1.0f};
+    float clip[4]{};
+    for (int column = 0; column < 4; ++column)
+        for (int row = 0; row < 4; ++row)
+            clip[column] += input[row] * matrix.elements[row][column];
+    return {(clip[0] / clip[3] + 1.0f) * width * 0.5f,
+        (1.0f - clip[1] / clip[3]) * height * 0.5f, clip[3]};
+}
+
+std::optional<std::array<float, 2>> FarAimLineEndpoint(
+    const UiDrawList& list, float red, float green) {
+    float smallestY = std::numeric_limits<float>::infinity();
+    std::optional<std::array<float, 2>> result;
+    for (const UiCommand& command : list.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            !Near(command.color.r, red) ||
+            !Near(command.color.g, green)) continue;
+        const float centerX = command.x + command.width * 0.5f;
+        const float centerY = command.y + command.height * 0.5f;
+        const float halfX = std::cos(command.rotationRadians) *
+            command.width * 0.5f;
+        const float halfY = std::sin(command.rotationRadians) *
+            command.width * 0.5f;
+        for (const auto endpoint : {
+                std::array{centerX - halfX, centerY - halfY},
+                std::array{centerX + halfX, centerY + halfY}}) {
+            if (endpoint[1] < smallestY) {
+                smallestY = endpoint[1];
+                result = endpoint;
+            }
+        }
+    }
+    return result;
+}
+
+bool HasAimLineEndpoint(const UiDrawList& list, float red, float green,
+    const std::array<float, 3>& expected) {
+    for (const UiCommand& command : list.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            !Near(command.color.r, red) ||
+            !Near(command.color.g, green)) continue;
+        const float centerX = command.x + command.width * 0.5f;
+        const float centerY = command.y + command.height * 0.5f;
+        const float halfX = std::cos(command.rotationRadians) *
+            command.width * 0.5f;
+        const float halfY = std::sin(command.rotationRadians) *
+            command.width * 0.5f;
+        for (const auto endpoint : {
+                std::array{centerX - halfX, centerY - halfY},
+                std::array{centerX + halfX, centerY + halfY}})
+            if (std::hypot(endpoint[0] - expected[0],
+                    endpoint[1] - expected[1]) < 1.0f) return true;
+    }
+    return false;
+}
+
+int CountAimCommands(const UiDrawList& list, float red, float green,
+    float blue, float alpha) {
+    int count = 0;
+    for (const UiCommand& command : list.GetCommands()) {
+        if (command.image == "white1x1.png" &&
+            Near(command.color.r, red) && Near(command.color.g, green) &&
+            Near(command.color.b, blue) && Near(command.color.a, alpha))
+            ++count;
+    }
+    return count;
+}
+
+std::vector<std::array<float, 2>> CoverageRingCenters(
+    const UiDrawList& list, float red, float green, float alpha) {
+    std::vector<std::array<float, 2>> centers;
+    std::array<float, 2> sum{};
+    int segments = 0;
+    for (const UiCommand& command : list.GetCommands()) {
+        if (command.image != "white1x1.png" ||
+            !Near(command.color.r, red) ||
+            !Near(command.color.g, green) ||
+            !Near(command.color.a, alpha)) continue;
+        sum[0] += command.x + command.width * 0.5f;
+        sum[1] += command.y + command.height * 0.5f;
+        if (++segments == 16) {
+            centers.push_back({sum[0] / 16.0f, sum[1] / 16.0f});
+            sum = {};
+            segments = 0;
+        }
+    }
+    return centers;
+}
+
+float MeanAimX(const UiDrawList& list, float red, float green,
+    float blue, float alpha) {
+    float sum = 0.0f;
+    int count = 0;
+    for (const UiCommand& command : list.GetCommands()) {
+        if (command.image == "white1x1.png" &&
+            Near(command.color.r, red) && Near(command.color.g, green) &&
+            Near(command.color.b, blue) && Near(command.color.a, alpha)) {
+            sum += command.x + command.width * 0.5f;
+            ++count;
+        }
+    }
+    return count > 0 ? sum / count : 0.0f;
+}
 
 float CenteredTextX(std::string_view text, float scale = 1.2f) {
     return 640.0f - static_cast<float>(text.size()) * 9.0f * scale * 0.5f;
@@ -171,6 +284,493 @@ void WaitTutorial(TutorialSession& tutorial, TutorialObservation& observation) {
 
 int main() {
     bool pass = true;
+    pass &= Check(NextAimGuideMode(AimGuideMode::CrossAndCoverage) ==
+            AimGuideMode::PunchTrajectory &&
+        NextAimGuideMode(AimGuideMode::PunchTrajectory) ==
+            AimGuideMode::RocketCoverage &&
+        NextAimGuideMode(AimGuideMode::RocketCoverage) ==
+            AimGuideMode::Legacy &&
+        NextAimGuideMode(AimGuideMode::Legacy) ==
+            AimGuideMode::CrossAndCoverage,
+        "Aim guide cycles through cross coverage, line, coverage and classic modes");
+    FirstPersonGame aimPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    ModelScene aimScene;
+    aimScene.cameraPosition = {0.0f, 5.85f, -3.0f};
+    aimScene.cameraTarget = {0.0f, 5.85f, 1.0f};
+    aimScene.interpolationAlpha = 1.0f;
+    aimScene.models.clear();
+    UiDrawList aimList;
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(aimList.GetCommands().empty(),
+        "An idle arm has no trajectory or fixed crosshair in the new mode");
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(aimList.GetCommands().size() == 2 &&
+        FindRectangle(aimList, 638.5f, 351.0f, 3, 18) >= 0,
+        "Cross and coverage keeps the center reticle while both arms are idle");
+    aimList.Clear();
+    GameInput aimPunchInput{};
+    aimPunchInput.leftPunchKeyDown = true;
+    aimPunchInput.rightPunchKeyDown = true;
+    aimPlayer.Update(1.0 / 60.0, aimPunchInput, 0.0f, 0.0f);
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(CountAimCommands(aimList, 0.20f, 0.85f, 1.0f, 0.55f) == 48 &&
+        CountAimCommands(aimList, 1.0f, 0.55f, 0.12f, 0.55f) == 48,
+        "Both charging Punch fists draw independent hitbox circles");
+    const auto punchReach = aimPlayer.GetLeftArm().GetPunchReachHitbox(
+        aimPlayer.GetPlayer().GetPosition(), aimPlayer.GetPlayer().GetBodyYaw());
+    FirstPersonTarget punchContact{};
+    punchContact.id = "target_punch_contact";
+    punchContact.position = punchReach->center;
+    punchContact.radius = 0.5f;
+    pass &= Check(aimPlayer.SpawnTarget(punchContact),
+        "A Punch aim target can be spawned at the reach hitbox");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(CountAimCommands(aimList, 1.0f, 0.18f, 0.18f, 0.95f) == 96 &&
+        CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 0,
+        "Each Punch reach circle turns red on predicted contact");
+    TutorialSession hiddenTargets;
+    hiddenTargets.Start({});
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory, false, nullptr, &hiddenTargets);
+    pass &= Check(CountAimCommands(aimList, 1.0f, 0.18f, 0.18f, 0.95f) == 0 &&
+        CountAimCommands(aimList, 0.20f, 0.85f, 1.0f, 0.55f) == 48,
+        "Hidden tutorial targets cannot trigger an aim contact");
+    aimPlayer.RemoveTarget("target_punch_contact");
+    for (int tick = 0; tick < 40; ++tick)
+        aimPlayer.Update(1.0 / 60.0, aimPunchInput, 0.0f, 0.0f);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(CountAimCommands(aimList, 0.20f, 0.85f, 1.0f, 0.95f) == 48 &&
+        CountAimCommands(aimList, 1.0f, 0.55f, 0.12f, 0.95f) == 48,
+        "Fully charged Punch circles become stronger without moving the hitbox");
+    aimPlayer.Update(1.0 / 60.0, aimPunchInput, 120.0f, 0.0f);
+    float interpolatedX[3]{};
+    for (int index = 0; index < 3; ++index) {
+        aimScene.interpolationAlpha = index * 0.5f;
+        aimList.Clear();
+        DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+            AimGuideMode::PunchTrajectory);
+        interpolatedX[index] = MeanAimX(aimList,
+            0.20f, 0.85f, 1.0f, 0.95f);
+    }
+    pass &= Check(aimPlayer.GetPlayer().GetPreviousBodyYaw() !=
+            aimPlayer.GetPlayer().GetBodyYaw() &&
+        std::abs(interpolatedX[0] - interpolatedX[2]) > 0.1f &&
+        interpolatedX[1] > std::min(interpolatedX[0], interpolatedX[2]) &&
+        interpolatedX[1] < std::max(interpolatedX[0], interpolatedX[2]),
+        "Punch guide interpolates the body turn between fixed updates");
+    aimScene.interpolationAlpha = 1.0f;
+    aimPlayer.ResetCombatState();
+    GameInput chargeRocket{};
+    chargeRocket.leftMouseDown = true;
+    chargeRocket.rightMouseDown = true;
+    aimPlayer.Update(1.0 / 60.0, chargeRocket, 0.0f, 0.0f);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(CountAimCommands(aimList, 0.20f, 0.85f, 1.0f, 0.55f) == 1 &&
+        CountAimCommands(aimList, 1.0f, 0.55f, 0.12f, 0.55f) == 1,
+        "Both charging Rocket fists draw their actual flight directions");
+    Matrix4x4 aimView{}, aimProjection{};
+    const bool cameraReady = TryMakeLookAtLHMatrix(aimScene.cameraPosition,
+            aimScene.cameraTarget, aimScene.cameraUp, aimView) &&
+        TryMakePerspectiveLHMatrix(aimScene.verticalFovDegrees *
+            std::numbers::pi_v<float> / 180.0f, 1280.0f / 720.0f,
+            aimScene.nearPlane, aimScene.farPlane, aimProjection);
+    pass &= Check(cameraReady, "The aim projection test has a valid camera");
+    const RocketAimTrajectory leftRocket = aimPlayer.GetLeftArm().GetRocketAimTrajectory(
+        aimPlayer.GetPlayer().GetPosition(), aimPlayer.GetPlayer().GetBodyYaw());
+    if (cameraReady) {
+        const Matrix4x4 viewProjection = MultiplyMatrices(aimView, aimProjection);
+        const Vector3 displayStart{
+            leftRocket.start.x + leftRocket.direction.x,
+            leftRocket.start.y + leftRocket.direction.y,
+            leftRocket.start.z + leftRocket.direction.z};
+        const auto expectedStart = ProjectAimPoint(viewProjection,
+            displayStart, 1280, 720);
+        pass &= Check(HasAimLineEndpoint(aimList, 0.20f, 0.85f,
+                expectedStart),
+            "Rocket guide starts one world unit ahead of the launch hitbox");
+        const Vector3 damageEnd{
+            leftRocket.start.x + leftRocket.direction.x * leftRocket.damageDistance,
+            leftRocket.start.y + leftRocket.direction.y * leftRocket.damageDistance,
+            leftRocket.start.z + leftRocket.direction.z * leftRocket.damageDistance};
+        const auto expectedEnd = ProjectAimPoint(viewProjection, damageEnd,
+            1280, 720);
+        const auto initialEnd = FarAimLineEndpoint(aimList, 0.20f, 0.85f);
+        pass &= Check(initialEnd &&
+            std::hypot((*initialEnd)[0] - expectedEnd[0],
+                (*initialEnd)[1] - expectedEnd[1]) < 1.0f,
+            "Rocket line ends at the actual last damaging position");
+        ModelInstance displayedFist{};
+        displayedFist.id = "left_fist";
+        displayedFist.position = aimPlayer.GetLeftArm().GetFistPosition();
+        aimScene.models.push_back(displayedFist);
+        aimList.Clear();
+        DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+            AimGuideMode::RocketCoverage);
+        const auto originalCoverageEnd = FarAimLineEndpoint(aimList,
+            0.20f, 0.85f);
+        const std::vector<UiCommand> originalCoverageCommands =
+            aimList.GetCommands();
+        const auto leftRingCenters = CoverageRingCenters(aimList,
+            0.20f, 0.85f, 0.55f * 0.55f);
+        bool sixEvenRings = leftRingCenters.size() == 6;
+        for (std::size_t index = 0; sixEvenRings &&
+            index < leftRingCenters.size(); ++index) {
+            const float ratio = static_cast<float>(index + 2) / 7.0f;
+            const float expectedX = expectedStart[0] +
+                (expectedEnd[0] - expectedStart[0]) * ratio;
+            const float expectedY = expectedStart[1] +
+                (expectedEnd[1] - expectedStart[1]) * ratio;
+            sixEvenRings &= std::hypot(leftRingCenters[index][0] - expectedX,
+                leftRingCenters[index][1] - expectedY) < 1.0f;
+        }
+        pass &= Check(sixEvenRings &&
+            std::hypot(leftRingCenters[0][0] - expectedStart[0],
+                leftRingCenters[0][1] - expectedStart[1]) > 10.0f,
+            "Coverage skips two near points and draws six rings through the endpoint");
+        aimScene.cameraPosition.x = 7.0f;
+        aimScene.cameraTarget.x = 7.0f;
+        Matrix4x4 edgeView{};
+        const bool edgeViewReady = TryMakeLookAtLHMatrix(
+            aimScene.cameraPosition, aimScene.cameraTarget,
+            aimScene.cameraUp, edgeView);
+        aimList.Clear();
+        DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+            AimGuideMode::RocketCoverage);
+        const auto edgeRings = CoverageRingCenters(aimList,
+            0.20f, 0.85f, 0.55f * 0.55f);
+        bool independentOfViewportClip = false;
+        if (edgeViewReady && !edgeRings.empty()) {
+            const Matrix4x4 edgeProjection = MultiplyMatrices(
+                edgeView, aimProjection);
+            const auto fullStart = ProjectAimPoint(edgeProjection,
+                displayStart, 1280, 720);
+            const auto fullEnd = ProjectAimPoint(edgeProjection,
+                damageEnd, 1280, 720);
+            const float expectedFirstX = fullStart[0] +
+                (fullEnd[0] - fullStart[0]) * (2.0f / 7.0f);
+            const float expectedFirstY = fullStart[1] +
+                (fullEnd[1] - fullStart[1]) * (2.0f / 7.0f);
+            independentOfViewportClip = fullStart[0] < 0.0f &&
+                std::hypot(edgeRings[0][0] - expectedFirstX,
+                    edgeRings[0][1] - expectedFirstY) < 1.0f;
+        }
+        pass &= Check(independentOfViewportClip,
+            "Viewport clipping does not compress the Rocket coverage rings");
+        aimScene.cameraPosition.x = 0.0f;
+        aimScene.cameraTarget.x = 0.0f;
+        aimScene.models.back().position.x += 3.0f;
+        aimScene.models.back().position.y += 0.1f;
+        aimList.Clear();
+        DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+            AimGuideMode::RocketCoverage);
+        const auto movedCoverageEnd = FarAimLineEndpoint(aimList,
+            0.20f, 0.85f);
+        bool sameCoverage = originalCoverageCommands.size() ==
+            aimList.GetCommands().size();
+        for (std::size_t index = 0; sameCoverage &&
+            index < originalCoverageCommands.size(); ++index) {
+            const UiCommand& before = originalCoverageCommands[index];
+            const UiCommand& after = aimList.GetCommands()[index];
+            sameCoverage = Near(before.x, after.x) &&
+                Near(before.y, after.y) &&
+                Near(before.width, after.width) &&
+                Near(before.height, after.height) &&
+                Near(before.rotationRadians, after.rotationRadians);
+        }
+        pass &= Check(originalCoverageEnd && movedCoverageEnd &&
+            std::hypot((*originalCoverageEnd)[0] - (*movedCoverageEnd)[0],
+                (*originalCoverageEnd)[1] - (*movedCoverageEnd)[1]) < 1.0f &&
+            sameCoverage,
+            "Every Rocket ring stays fixed when the visible fist moves");
+        aimList.Clear();
+        DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+            AimGuideMode::PunchTrajectory);
+        const auto movedLineEnd = FarAimLineEndpoint(aimList, 0.20f, 0.85f);
+        pass &= Check(initialEnd && movedLineEnd &&
+            std::hypot((*initialEnd)[0] - (*movedLineEnd)[0],
+                (*initialEnd)[1] - (*movedLineEnd)[1]) < 1.0f &&
+            HasAimLineEndpoint(aimList, 0.20f, 0.85f, expectedStart),
+            "Both Rocket line endpoints ignore a fist shift or shake");
+        aimScene.models.clear();
+    }
+    FirstPersonTarget rocketContact{};
+    rocketContact.id = "target_rocket_contact_1";
+    rocketContact.position = {leftRocket.start.x + leftRocket.direction.x * 8.0f,
+        leftRocket.start.y, leftRocket.start.z + leftRocket.direction.z * 8.0f};
+    rocketContact.radius = 0.5f;
+    pass &= Check(aimPlayer.SpawnTarget(rocketContact),
+        "A Rocket aim target can be spawned on its predicted route");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(CountAimCommands(aimList, 0.20f, 0.85f, 1.0f, 1.0f) >= 1 &&
+        CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 0,
+        "Rocket contact brightens its line without a white marker");
+    FirstPersonTarget secondRocketContact = rocketContact;
+    secondRocketContact.id = "target_rocket_contact_2";
+    secondRocketContact.position.x += leftRocket.direction.x * 5.0f;
+    secondRocketContact.position.z += leftRocket.direction.z * 5.0f;
+    aimPlayer.SpawnTarget(secondRocketContact);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::RocketCoverage);
+    const int coverageSegments = CountAimCommands(aimList,
+        0.20f, 0.85f, 1.0f, 0.55f);
+    pass &= Check(coverageSegments >= 16 &&
+        aimList.GetCommands().size() <= 2 * (6 * 16 + 2) &&
+        CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 0,
+        "Coverage mode draws bounded rings without white contact markers");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(FindRectangle(aimList, 638.5f, 351.0f, 3, 18) >= 0 &&
+        CountAimCommands(aimList, 1.0f, 0.18f, 0.18f,
+            0.95f * 0.55f) >= 16 &&
+        CountAimCommands(aimList, 1.0f, 0.55f, 0.12f,
+            0.55f * 0.55f) >= 16,
+        "Cross coverage turns the contacting left rings red without changing the right rings");
+    aimPlayer.RemoveTarget("target_rocket_contact_1");
+    aimPlayer.RemoveTarget("target_rocket_contact_2");
+    rocketContact.id = "target_rocket_too_high";
+    rocketContact.position.y += 10.0f;
+    aimPlayer.SpawnTarget(rocketContact);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 0,
+        "A target outside Rocket height does not appear as a contact");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(CountAimCommands(aimList, 1.0f, 0.18f, 0.18f,
+            0.95f * 0.55f) == 0,
+        "Cross coverage restores arm colors when no target intersects the flight path");
+    aimPlayer.RemoveTarget("target_rocket_too_high");
+    FirstPersonGame ultimateAimPlayer(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    ultimateAimPlayer.EnableUltimate(true);
+    for (int tick = 0; tick < 240 &&
+        ultimateAimPlayer.GetUltimateState() == UltimateState::Idle; ++tick)
+        ultimateAimPlayer.Update(1.0 / 60.0, chargeRocket, 0.0f, 0.0f);
+    pass &= Check(ultimateAimPlayer.GetUltimateState() == UltimateState::Forming,
+        "Two charged Rocket fists enter Ultimate formation");
+    const RocketAimTrajectory leftFormationAim =
+        ultimateAimPlayer.GetLeftArm().GetRocketAimTrajectory(
+            ultimateAimPlayer.GetPlayer().GetPosition(),
+            ultimateAimPlayer.GetPlayer().GetBodyYaw());
+    const RocketAimTrajectory rightFormationAim =
+        ultimateAimPlayer.GetRightArm().GetRocketAimTrajectory(
+            ultimateAimPlayer.GetPlayer().GetPosition(),
+            ultimateAimPlayer.GetPlayer().GetBodyYaw());
+    FirstPersonTarget leftFormationContact{};
+    leftFormationContact.id = "target_left_formation_contact";
+    leftFormationContact.position = {
+        leftFormationAim.start.x + leftFormationAim.direction.x * 8.0f,
+        leftFormationAim.start.y,
+        leftFormationAim.start.z + leftFormationAim.direction.z * 8.0f};
+    leftFormationContact.radius = 0.5f;
+    ultimateAimPlayer.SpawnTarget(leftFormationContact);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, ultimateAimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(CountAimCommands(aimList, 1.0f, 0.18f, 0.18f,
+            0.95f * 0.55f) >= 16 &&
+        CountAimCommands(aimList, 1.0f, 0.55f, 0.12f,
+            0.95f * 0.55f) >= 16,
+        "A contacting left Rocket turns red during formation while right stays orange");
+    FirstPersonTarget rightFormationContact = leftFormationContact;
+    rightFormationContact.id = "target_right_formation_contact";
+    rightFormationContact.position = {
+        rightFormationAim.start.x + rightFormationAim.direction.x * 8.0f,
+        rightFormationAim.start.y,
+        rightFormationAim.start.z + rightFormationAim.direction.z * 8.0f};
+    ultimateAimPlayer.SpawnTarget(rightFormationContact);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, ultimateAimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(CountAimCommands(aimList, 1.0f, 0.18f, 0.18f,
+            0.95f * 0.55f) >= 32,
+        "Both contacting Rocket guides turn red during formation");
+    ultimateAimPlayer.RemoveTarget("target_left_formation_contact");
+    ultimateAimPlayer.RemoveTarget("target_right_formation_contact");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, ultimateAimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(CountAimCommands(aimList, 1.0f, 0.18f, 0.18f,
+            0.95f * 0.55f) == 0,
+        "Formation guides restore arm colors after targets are removed");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, ultimateAimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(CountAimCommands(aimList, 0.20f, 0.85f, 1.0f, 0.95f) == 1 &&
+        CountAimCommands(aimList, 1.0f, 0.55f, 0.12f, 0.95f) == 1,
+        "Both Rocket directions remain visible at formation start");
+    const auto formationStartEnd = FarAimLineEndpoint(aimList, 0.20f, 0.85f);
+    for (int tick = 0; tick < 120 &&
+        ultimateAimPlayer.GetUltimateState() == UltimateState::Forming; ++tick)
+        ultimateAimPlayer.Update(1.0 / 60.0, chargeRocket, 0.0f, 0.0f);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, ultimateAimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    const auto formationMiddleEnd = FarAimLineEndpoint(aimList, 0.20f, 0.85f);
+    pass &= Check(formationStartEnd && formationMiddleEnd &&
+        std::hypot((*formationStartEnd)[0] - (*formationMiddleEnd)[0],
+            (*formationStartEnd)[1] - (*formationMiddleEnd)[1]) < 1.0f,
+        "Ultimate formation does not pull the Rocket ray inward");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, ultimateAimPlayer, aimScene, 1280, 720,
+        AimGuideMode::RocketCoverage);
+    pass &= Check(ultimateAimPlayer.GetUltimateState() == UltimateState::Forming &&
+        ultimateAimPlayer.GetUltimateFormationRatio() > 0.0f &&
+        !aimList.GetCommands().empty() &&
+        CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 0,
+        "Coverage remains visible during formation without hit markers");
+    for (int tick = 0; tick < 120 &&
+        ultimateAimPlayer.GetUltimateState() == UltimateState::Forming; ++tick)
+        ultimateAimPlayer.Update(1.0 / 60.0, chargeRocket, 0.0f, 0.0f);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, ultimateAimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    pass &= Check(ultimateAimPlayer.GetUltimateState() == UltimateState::Ready &&
+        aimList.GetCommands().empty(),
+        "Rocket guides disappear when the combined fist becomes ready");
+    for (const std::pair<int, int> resolution : {
+            std::pair{1600, 900}, std::pair{1600, 1000},
+            std::pair{2560, 1080}}) {
+        aimList.Clear();
+        DrawCombatAimGuide(aimList, aimPlayer, aimScene,
+            resolution.first, resolution.second,
+            AimGuideMode::PunchTrajectory);
+        bool insideViewport = aimList.GetCommands().size() == 2;
+        const UiLayout layout(static_cast<float>(resolution.first),
+            static_cast<float>(resolution.second));
+        for (const UiCommand& command : aimList.GetCommands()) {
+            const UiBounds bounds = layout.Map(command);
+            const float centerX = bounds.left + bounds.width * 0.5f;
+            const float centerY = bounds.top + bounds.height * 0.5f;
+            insideViewport &= centerX >= 0.0f &&
+                centerX <= resolution.first && centerY >= 0.0f &&
+                centerY <= resolution.second;
+        }
+        pass &= Check(insideViewport,
+            "Rocket guides project into 16:9, 16:10 and ultrawide viewports");
+    }
+    aimScene.cameraPosition.x = 10.0f;
+    aimScene.cameraTarget.x = 10.0f;
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::PunchTrajectory);
+    bool clippedToLeftEdge = false;
+    for (const UiCommand& command : aimList.GetCommands()) {
+        if (!Near(command.color.r, 0.20f) ||
+            !Near(command.color.g, 0.85f)) continue;
+        const float centerX = command.x + command.width * 0.5f;
+        const float halfDx = std::cos(command.rotationRadians) *
+            command.width * 0.5f;
+        clippedToLeftEdge |= std::abs(centerX - halfDx) < 1.0f ||
+            std::abs(centerX + halfDx) < 1.0f;
+    }
+    pass &= Check(clippedToLeftEdge,
+        "An offscreen Rocket launch point clips its line at the viewport edge");
+    aimScene.cameraPosition.x = 0.0f;
+    aimScene.cameraTarget.x = 0.0f;
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1600, 900,
+        AimGuideMode::PunchTrajectory, true);
+    pass &= Check(aimList.GetCommands().empty(),
+        "Third-person view hides the new trajectory guide");
+    ModelInstance cockpitAim{};
+    cockpitAim.id = "fullgame_cockpit";
+    cockpitAim.position = {0.0f, 5.85f, 2.0f};
+    cockpitAim.initialXDegrees = 0.0f;
+    cockpitAim.initialYDegrees = 0.0f;
+    cockpitAim.rotationXDegreesPerSecond = 0.0f;
+    cockpitAim.rotationYDegreesPerSecond = 0.0f;
+    aimScene.models.push_back(cockpitAim);
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(FindRectangle(aimList, 638.5f, 351.0f, 3, 18) >= 0 &&
+        CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 4,
+        "Default cross coverage includes the cockpit body-forward X");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage, true);
+    pass &= Check(aimList.GetCommands().empty(),
+        "Third-person view hides the combined reticle, cockpit X and guides");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::Legacy);
+    pass &= Check(FindRectangle(aimList, 638.5f, 351.0f, 3, 18) >= 0 &&
+        CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 4,
+        "Legacy mode keeps the pilot cross and projects the cockpit X");
+    bool xOutsideCross = true;
+    int xSegments = 0;
+    for (const UiCommand& command : aimList.GetCommands()) {
+        if (Near(command.color.r, 0.96f) &&
+            Near(command.color.g, 0.96f)) {
+            const float centerX = command.x + command.width * 0.5f;
+            const float centerY = command.y + command.height * 0.5f;
+            const float halfX = std::cos(command.rotationRadians) *
+                command.width * 0.5f;
+            const float halfY = std::sin(command.rotationRadians) *
+                command.width * 0.5f;
+            for (const auto endpoint : {
+                    std::array{centerX - halfX, centerY - halfY},
+                    std::array{centerX + halfX, centerY + halfY}})
+                xOutsideCross &= std::abs(endpoint[0] - 640.0f) >= 12.5f &&
+                    std::abs(endpoint[1] - 360.0f) >= 12.5f;
+            ++xSegments;
+        }
+    }
+    pass &= Check(xSegments == 4 && xOutsideCross,
+        "The four body-forward X arms stay outside the pilot cross");
+    aimScene.models.front().position.x = 1.0f;
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::Legacy);
+    float bodyAimX = 0.0f;
+    for (const UiCommand& command : aimList.GetCommands())
+        if (Near(command.color.r, 0.96f) &&
+            Near(command.color.g, 0.96f))
+            bodyAimX += command.x + command.width * 0.5f;
+    bodyAimX /= 4.0f;
+    pass &= Check(bodyAimX > 640.0f,
+        "The cockpit X follows the body mount rather than the screen center");
+    aimScene.models.front().meshIndex = 1;
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::Legacy);
+    pass &= Check(CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 4,
+        "Full and bodyless cockpit models share the same X mount");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 4,
+        "Combined mode keeps the cockpit X with the bodyless model");
+    aimScene.models.clear();
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::Legacy);
+    pass &= Check(CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 0,
+        "Hiding the cockpit removes its body-forward X");
+    aimList.Clear();
+    DrawCombatAimGuide(aimList, aimPlayer, aimScene, 1280, 720,
+        AimGuideMode::CrossAndCoverage);
+    pass &= Check(FindRectangle(aimList, 638.5f, 351.0f, 3, 18) >= 0 &&
+        CountAimCommands(aimList, 0.96f, 0.96f, 0.94f, 0.90f) == 0,
+        "Hiding the cockpit removes X but keeps the combined center cross");
     const Vector3 radarOrigin{0.0f, 0.0f, 0.0f};
     const RadarPoint front = ProjectRadarContact(radarOrigin, 0.0f,
         {0.0f, 0.0f, 20.0f});
@@ -617,7 +1217,13 @@ int main() {
     BuildFullGameUi(radarFlow, &radarTutorial, nullptr, radarPlayer, 0.0,
         radarCockpit, false, radarScene, radarList);
     pass &= Check(FindRectangle(radarList, 638.5f, 351.0f, 3, 18) >= 0,
-        "Tutorial gameplay displays the HUD reticle");
+        "The default cross and coverage guide shows the center reticle");
+    BuildFullGameUi(radarFlow, &radarTutorial, nullptr, radarPlayer, 0.0,
+        radarCockpit, false, radarScene, radarList, 0.0f, 1280, 720,
+        nullptr, RadarDisplayMode::Both, nullptr, nullptr,
+        AimGuideMode::Legacy);
+    pass &= Check(FindRectangle(radarList, 638.5f, 351.0f, 3, 18) >= 0,
+        "Legacy mode restores the fixed crosshair");
     pass &= Check(!HasRightRadar(radarList),
         "Radar waits for the tutorial lock-on HUD while the reticle stays visible");
     pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
@@ -666,7 +1272,7 @@ int main() {
     pass &= Check(readyRadar.GetPhase() == BattlePhase::Playing &&
         HasRightRadar(radarList) &&
         FindRectangle(radarList, 638.5f, 351.0f, 3, 18) >= 0,
-        "Playing shows both radar and center reticle");
+        "Playing shows radar and the default center reticle");
     pass &= Check(CountRingSegments(radarList, 640.0f, 360.0f,
             60.0f, UiPlacement::Safe) == 48,
         "Playing shows the direction ring around the reticle");
@@ -996,7 +1602,7 @@ int main() {
         FindText(list, "SHIFT + LMB / RMB: PUNCH   L WAIT   R WAIT",
             360, 168) >= 0 &&
         FindText(list, "GAMEPAD LT / RT: PUNCH", 360, 190) >= 0 &&
-        FindText(list, "L ARM", 440, 570, 1.3f) >= 0 &&
+        FindText(list, "L ARM", 450, 570, 1.3f) >= 0 &&
         !HasRightRadar(list) &&
         CountRingSegments(list, 640.0f, 360.0f,
             60.0f, UiPlacement::Safe) == 0,
@@ -1032,7 +1638,7 @@ int main() {
     BuildFullGameUi(flow, &steps, nullptr, player, 0.0, cockpit,
         false, scene, list);
     pass &= Check(steps.GetStep() == TutorialStep::Defense &&
-        FindText(list, "INTERCEPT THE MISSILE OR LET THE SHIELD ABSORB IT",
+        FindText(list, "HOLD POSITION. WATCH THE SHIELD ABSORB THE HIT.",
             360, 168) >= 0 &&
         FindText(list, "SHIELD", 44, 588, 1.2f) >= 0,
         "Defense step enables shield information");
@@ -1064,16 +1670,16 @@ int main() {
     pass &= Check(CountLockBars(list, 0.20f) > 0,
         "Training projectile lock remains projected at 16:10");
     player.RemoveTarget("target_tutorial_missile");
-    observation.playerHit = true;
+    observation.shieldAbsorbed = true;
     steps.Update(1.0f / 60.0f, {}, observation);
-    observation.playerHit = false;
+    observation.shieldAbsorbed = false;
     WaitTutorial(steps, observation);
     BuildFullGameUi(flow, &steps, nullptr, player, 0.0, cockpit,
         false, scene, list);
     pass &= Check(steps.GetStep() == TutorialStep::Dodge &&
         FindText(list, "PRESS [SPACE] / [A] TO PERFORM A DASH",
             360, 168) >= 0 &&
-        FindText(list, "DODGE", 600, 610, 1.3f) >= 0,
+        FindText(list, "DODGE", 610, 610, 1.3f) >= 0,
         "Dodge step enables the dodge indicator");
 
     flow.phase = FlowPhase::Day1;
@@ -1317,7 +1923,7 @@ int main() {
         "Dodge state can remain unavailable after cooldown reaches zero");
     BuildFullGameUi(flow, nullptr, nullptr, dodging, 0.0, cockpit,
         false, scene, list);
-    pass &= Check(FindText(list, "RECHARGING", 600, 638, 1.3f) >= 0,
+    pass &= Check(FindText(list, "RECHARGING", 610, 638, 1.3f) >= 0,
         "Dodge HUD follows the state, not the timer alone");
 
     ModelScene targetScene;
@@ -1369,7 +1975,8 @@ int main() {
         FindText(list, "PILOT OPERATION VERIFICATION  01 / 06", 360, 112) < 0,
         "briefing uses the right-edge communication panel instead of tutorial controls");
     for (const auto [width, height] : {std::pair{1280, 720},
-            std::pair{1600, 900}, std::pair{2560, 1080}}) {
+            std::pair{1600, 900}, std::pair{1600, 1000},
+            std::pair{2560, 1080}}) {
         BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
             false, scene, list, 0.0f, width, height, nullptr,
             RadarDisplayMode::CenterOnly, &briefing);
@@ -1393,5 +2000,72 @@ int main() {
         RadarDisplayMode::CenterOnly, &briefing);
     pass &= Check(FindRectangle(list, 940, 54, 320, 124) < 0,
         "communication panel clears when the briefing is skipped");
+
+    TutorialHudReveal reveal;
+    briefing.Start();
+    BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::CenterOnly, &briefing, &reveal);
+    const std::size_t beforeShield = list.GetCommands().size();
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
+        12, 1.2f) < 0, "Base HP stays hidden before shield activation");
+    reveal.Update(true, false, TutorialStep::VisualLink);
+    BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::CenterOnly, &briefing, &reveal);
+    pass &= Check(list.GetCommands().size() > beforeShield &&
+        FindText(list, "BASE HP", CenteredTextX("BASE HP"),
+            12, 1.2f) < 0,
+        "Base HP first appears at the center during shield activation");
+    reveal.CompleteAll();
+    BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::CenterOnly, &briefing, &reveal);
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
+        12, 1.2f) >= 0, "Base HP reaches its original destination");
+
+    for (const auto [width, height] : {std::pair{1280, 720},
+            std::pair{1600, 900}, std::pair{1600, 1000},
+            std::pair{2560, 1080}}) {
+        UiDrawList original;
+        original.SetTextShadowEnabled(true);
+        original.SetPlacement(UiPlacement::LeftEdge);
+        original.Text("ARMOR", 44, 628, 1.2f);
+        original.Rectangle(164, 634, 13, 10, {});
+        const UiLayout layout(static_cast<float>(width),
+            static_cast<float>(height));
+        const auto groupCenter = [&](const UiDrawList& commands) {
+            float left = static_cast<float>(width);
+            float top = static_cast<float>(height);
+            float right = 0.0f;
+            float bottom = 0.0f;
+            for (const UiCommand& command : commands.GetCommands()) {
+                const UiBounds bounds = layout.Map(command);
+                left = std::min(left, bounds.left);
+                top = std::min(top, bounds.top);
+                right = std::max(right, bounds.left + bounds.width);
+                bottom = std::max(bottom, bounds.top + bounds.height);
+            }
+            return std::pair{(left + right) * 0.5f, (top + bottom) * 0.5f};
+        };
+        const auto destination = groupCenter(original);
+        UiDrawList start = original;
+        start.MoveRangeTowardCenter(0, width, height, 0.0f);
+        const auto center = groupCenter(start);
+        UiDrawList midpoint = original;
+        midpoint.MoveRangeTowardCenter(0, width, height, 0.5f);
+        const auto middle = groupCenter(midpoint);
+        original.MoveRangeTowardCenter(0, width, height, 1.0f);
+        pass &= Check(Near(center.first, width * 0.5f) &&
+            Near(center.second, height * 0.5f) &&
+            Near(middle.first, (center.first + destination.first) * 0.5f) &&
+            Near(middle.second, (center.second + destination.second) * 0.5f) &&
+            original.GetCommands().front().placement == UiPlacement::LeftEdge &&
+            Near(layout.Map(start.GetCommands()[0]).left -
+                layout.Map(start.GetCommands()[5]).left,
+                layout.Map(midpoint.GetCommands()[0]).left -
+                layout.Map(midpoint.GetCommands()[5]).left),
+            "HUD group and text shadow move together across aspect ratios");
+    }
     return pass ? 0 : 1;
 }

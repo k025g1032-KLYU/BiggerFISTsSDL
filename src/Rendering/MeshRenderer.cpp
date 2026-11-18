@@ -366,7 +366,7 @@ bool MeshRenderer::Initialize(SDL_Window* window, std::span<const MeshData> mesh
     additivePipeline_ = CreatePipeline(device_, window_, depthFormat,
         false, true, true, SDL_GPU_CULLMODE_NONE);
     firstPersonPipeline_ = CreatePipeline(device_, window_, depthFormat,
-        false, false, false, SDL_GPU_CULLMODE_NONE);
+        true, true, false, SDL_GPU_CULLMODE_NONE);
     if (pipeline_ == nullptr || transparentPipeline_ == nullptr ||
         additivePipeline_ == nullptr || firstPersonPipeline_ == nullptr) {
         Shutdown();
@@ -536,16 +536,25 @@ bool MeshRenderer::Render(const ModelScene& scene, WindowSettings& windowSetting
         indexBinding.buffer = mesh.indexBuffer;
         SDL_BindGPUIndexBuffer(pass, &indexBinding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         for (const GpuDrawRange& draw : mesh.drawRanges) {
-            const float colorUniform[20]{tint.x, tint.y, tint.z,
+            const ModelLightingMode lightingMode = scene.models[i].lightingMode;
+            const bool unlit = lightingMode == ModelLightingMode::Unlit;
+            const float colorUniform[24]{tint.x, tint.y, tint.z,
                 scene.models[i].opacity,
-                draw.material.ambient[0], draw.material.ambient[1],
-                draw.material.ambient[2], draw.material.opacity,
-                draw.material.diffuse[0], draw.material.diffuse[1],
-                draw.material.diffuse[2], 0.5f,
-                draw.material.specular[0], draw.material.specular[1],
-                draw.material.specular[2], scene.models[i].specularLift,
+                unlit ? 1.0f : draw.material.ambient[0],
+                unlit ? 1.0f : draw.material.ambient[1],
+                unlit ? 1.0f : draw.material.ambient[2],
+                draw.material.opacity,
+                unlit ? 0.0f : draw.material.diffuse[0],
+                unlit ? 0.0f : draw.material.diffuse[1],
+                unlit ? 0.0f : draw.material.diffuse[2], 0.5f,
+                unlit ? 0.0f : draw.material.specular[0],
+                unlit ? 0.0f : draw.material.specular[1],
+                unlit ? 0.0f : draw.material.specular[2],
+                unlit ? 0.0f : scene.models[i].specularLift,
                 scene.cameraPosition.x, scene.cameraPosition.y,
-                scene.cameraPosition.z, encodeSrgbOutput_ ? 1.0f : 0.0f};
+                scene.cameraPosition.z, encodeSrgbOutput_ ? 1.0f : 0.0f,
+                lightingMode == ModelLightingMode::CockpitInterior ? 1.0f : 0.0f,
+                0.0f, 0.0f, 0.0f};
             SDL_PushGPUFragmentUniformData(commands, 0, colorUniform,
                 static_cast<Uint32>(sizeof(colorUniform)));
             SDL_GPUTextureSamplerBinding textureBinding{};
@@ -593,9 +602,22 @@ bool MeshRenderer::Render(const ModelScene& scene, WindowSettings& windowSetting
     for (std::size_t index : effectIndices) drawModel(index);
     SDL_BindGPUGraphicsPipeline(pass, transparentPipeline_);
     for (std::size_t index : backgroundIndices) drawModel(index);
-    SDL_BindGPUGraphicsPipeline(pass, firstPersonPipeline_);
-    for (std::size_t index : firstPersonIndices) drawModel(index);
     SDL_EndGPURenderPass(pass);
+
+    if (!firstPersonIndices.empty()) {
+        // Clear world depth so cockpit surfaces occlude each other without world occlusion.
+        colorTarget.load_op = SDL_GPU_LOADOP_LOAD;
+        depthTarget.load_op = SDL_GPU_LOADOP_CLEAR;
+        pass = SDL_BeginGPURenderPass(commands, &colorTarget, 1, &depthTarget);
+        if (pass == nullptr) {
+            SDL_Log("Could not begin first-person render pass: %s", SDL_GetError());
+            SDL_SubmitGPUCommandBuffer(commands);
+            return false;
+        }
+        SDL_BindGPUGraphicsPipeline(pass, firstPersonPipeline_);
+        for (std::size_t index : firstPersonIndices) drawModel(index);
+        SDL_EndGPURenderPass(pass);
+    }
 
     if (uiRenderer && uiDrawList &&
         !uiRenderer->Draw(commands, backbuffer, outputWidth, outputHeight, *uiDrawList)) {

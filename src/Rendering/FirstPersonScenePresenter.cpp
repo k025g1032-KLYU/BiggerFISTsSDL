@@ -2,6 +2,7 @@
 
 #include "Game/FirstPersonGame.h"
 #include "Gameplay/Player/FirstPersonTuning.h"
+#include "Rendering/FirstPersonFistPose.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,20 +17,6 @@ Vector3 BlendPosition(const Vector3& previous, const Vector3& current,
     return {previous.x + (current.x - previous.x) * alpha,
         previous.y + (current.y - previous.y) * alpha,
         previous.z + (current.z - previous.z) * alpha};
-}
-
-Vector3 FormationFistPosition(const FirstPersonGame& game,
-    const PunchArm& arm, float alpha) {
-    Vector3 position = BlendPosition(arm.GetPreviousFistPosition(),
-        arm.GetFistPosition(), alpha);
-    if (game.GetUltimateState() == UltimateState::Forming &&
-        arm.GetState() == PunchArmState::Charged &&
-        arm.GetAttackType() == PunchArmAttackType::RocketPunch) {
-        position = BlendPosition(position,
-            game.GetUltimateFormationPosition(),
-            game.GetUltimateFormationRatio());
-    }
-    return position;
 }
 
 Vector3 ShoulderPosition(const FirstPersonGame& game, float sideSign,
@@ -161,7 +148,7 @@ void FirstPersonScenePresenter::UpdateFistPose(const char* id, float sideSign,
         return;
     }
     fist->specularLift = kFistSpecularLift;
-    const Vector3 fistPosition = FormationFistPosition(game, arm,
+    const Vector3 fistPosition = GetPresentedFistPosition(game, arm,
         interpolationAlpha_);
     if (arm.IsFistAway()) {
         fist->position = fistPosition;
@@ -202,7 +189,7 @@ void FirstPersonScenePresenter::UpdateUpperArmPose(const char* id, float sideSig
     }
     const Vector3 shoulder = ShoulderPosition(game, sideSign,
         interpolationAlpha_);
-    const Vector3 fistPosition = FormationFistPosition(game, arm,
+    const Vector3 fistPosition = GetPresentedFistPosition(game, arm,
         interpolationAlpha_);
     const Vector3 elbow = ElbowPosition(game, arm, sideSign, shoulder,
         fistPosition);

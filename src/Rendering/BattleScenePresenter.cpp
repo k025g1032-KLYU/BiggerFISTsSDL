@@ -182,7 +182,7 @@ void FirstPersonScenePresenter::SyncEnvironment(const FirstPersonGame& game,
 void FirstPersonScenePresenter::SyncCockpit(const FirstPersonGame& game,
     const BattleAssetCatalog& assets, bool visible,
     const CockpitActivation& activation, bool cockpitHidden,
-    bool emergency) {
+    bool emergency, bool cockpitBodyless) {
     std::erase_if(scene_.models, [](const ModelInstance& model) {
         return model.id == "fullgame_cockpit" || model.id == "fullgame_helmet";
     });
@@ -209,22 +209,29 @@ void FirstPersonScenePresenter::SyncCockpit(const FirstPersonGame& game,
         if (ModelInstance* arm = FindModelById(scene_, id))
             arm->position.y -= armSinkDistance * (1.0f - activation.rightArm);
     if (!visible || cockpitHidden) return;
-    const ModelInstance* prototype = assets.Find("cockpit");
+    const ModelInstance* prototype = assets.Find(
+        cockpitBodyless ? "cockpit_bodyless" : "cockpit");
     if (!prototype) return;
     ModelInstance cockpit = *prototype;
     cockpit.id = "fullgame_cockpit";
     const Vector3 player = Interpolate(
         game.GetPlayer().GetPreviousPosition(),
         game.GetPlayer().GetPosition(), interpolationAlpha_);
-    cockpit.position = {player.x, player.y + FirstPersonTuning::kEyeHeight -
-        mountSink,
-        player.z};
+    const Vector3 offset = prototype->position;
+    const float bodyYaw = game.GetPlayer().GetBodyYaw();
+    const float cosine = std::cos(bodyYaw);
+    const float sine = std::sin(bodyYaw);
+    cockpit.position = {
+        player.x + offset.x * cosine + offset.z * sine,
+        player.y + FirstPersonTuning::kEyeHeight - mountSink + offset.y,
+        player.z - offset.x * sine + offset.z * cosine};
     cockpit.scale = 1.0f;
     cockpit.opacity = 1.0f;
     cockpit.transparent = true;
+    cockpit.lightingMode = ModelLightingMode::CockpitInterior;
     cockpit.renderLayer = ModelRenderLayer::FirstPerson;
     cockpit.initialXDegrees = 0.0f;
-    cockpit.initialYDegrees = game.GetPlayer().GetBodyYaw() * 57.2957795f;
+    cockpit.initialYDegrees += bodyYaw * kDegreesPerRadian;
     cockpit.initialZDegrees = 0.0f;
     scene_.models.push_back(std::move(cockpit));
 }

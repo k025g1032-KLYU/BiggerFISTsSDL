@@ -30,6 +30,7 @@ Tutorial instructions are in English.
 | Start / retry | Enter | Start |
 | Change view | V | Right stick click |
 | Cycle radar | B | Left stick click |
+| Switch aiming guide | Tab | D-pad up |
 | Fullscreen | F11 | - |
 
 Hold both Rocket Punch controls to prepare the combined attack. The two arms
@@ -72,7 +73,7 @@ not prevent play.
 
 Models, UI, story art, and Japanese personnel voice: created by the developer.
 Some combat sounds use licensed third-party samples; see the credits below.
-System explanation voice: generated with AI. Music from
+System explanation voice: generated with [Kokoro-82M by hexgrad](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0). Music from
 Pixabay: [Hotel Elevator Music by ikoliks_aj](https://pixabay.com/music/elevator-music-hotel-elevator-music-332339/),
 [Energetic Happy & Upbeat Rock Music by RocknStock](https://pixabay.com/music/rock-energetic-happy-amp-upbeat-rock-music-116998/),
 [Dark Epic by Kulakovka](https://pixabay.com/music/main-title-dark-epic-274990/),
@@ -82,6 +83,7 @@ Combat effects include [Sound Effect Lab](https://soundeffect-lab.info/),
 [Object Falling by Universfield on Pixabay](https://pixabay.com/sound-effects/film-special-effects-object-falling-143024/),
 [Whoosh #1 by Kinoton on Freesound](https://freesound.org/people/Kinoton/sounds/427823/),
 and [Sci-fi riser synth whoosh by feastingfrog on Freesound](https://freesound.org/people/feastingfrog/sounds/760190/).
+The normal-punch whoosh is an edited cut of [Whoosh - 70cm metal pipe - OS ST 1 by Sadiquecat](https://freesound.org/people/Sadiquecat/sounds/855833/).
 The radio beep is credited as [Radio Beep 2 by backroomsaudiouoloads](https://pixabay.com/sound-effects/technology-radio-beep-2-487087/)
 according to the developer's source record. Select the appropriate
 generative-AI disclosure in itch.io's project settings. See `ASSET_RIGHTS.md`
