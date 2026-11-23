@@ -7,7 +7,7 @@
 class TutorialSession;
 class TutorialEncounter;
 class TutorialIntroPresentation;
-class TutorialHudReveal;
+class HudRevealTimeline;
 class CombatSession;
 class FirstPersonGame;
 class UiDrawList;
@@ -23,6 +23,6 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
     const TutorialEncounter* tutorialEncounter = nullptr,
     RadarDisplayMode radarMode = RadarDisplayMode::Both,
     const TutorialIntroPresentation* tutorialIntro = nullptr,
-    const TutorialHudReveal* tutorialHudReveal = nullptr,
+    const HudRevealTimeline* hudReveal = nullptr,
     AimGuideMode aimGuideMode = AimGuideMode::CrossAndCoverage,
     bool combatThirdPerson = false);

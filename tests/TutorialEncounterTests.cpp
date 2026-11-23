@@ -103,6 +103,46 @@ Vector3 DefenseMissileAtTwoSeconds(int renderedFps) {
         FindTarget(player, "target_tutorial_missile");
     return missile ? missile->position : Vector3{};
 }
+
+bool NearWallDefenseHit(float playerX, float playerZ) {
+    const Vector3 playerPosition{playerX, 1.7f, playerZ};
+    FirstPersonGame player(GameConfig{},
+        {playerX, 5.85f, playerPosition.z}, std::vector<FirstPersonTarget>{});
+    TutorialEncounter encounter;
+    TutorialSession tutorial;
+    TutorialObservation observation{};
+    encounter.Start(player);
+    AdvanceToPunch(tutorial, observation);
+    AdvanceToRocket(tutorial, observation);
+    AdvanceToDefense(tutorial, observation);
+    encounter.EnterStep(TutorialStep::Defense, player);
+    FinishDefenseInstruction(tutorial, observation);
+    for (int tick = 0; tick < 61; ++tick)
+        encounter.UpdateBeforePlayer(kStep, tutorial, player);
+    const FirstPersonTarget* missile =
+        FindTarget(player, "target_tutorial_missile");
+    if (!missile || missile->position.z >=
+            FirstPersonTuning::kBattlefieldMaximumZ - missile->radius ||
+        std::abs(std::hypot(missile->position.x - playerX,
+            missile->position.z - playerPosition.z) -
+            std::max(6.0f, 41.45f - playerZ)) > 0.01f)
+        return false;
+    for (int tick = 0; tick < 10; ++tick) {
+        encounter.UpdateBeforePlayer(kStep, tutorial, player);
+        player.Update(kStep, {}, 0.0f, 0.0f);
+        if (encounter.ResolveAfterPlayer(player)) return false;
+    }
+    for (int tick = 0; tick < 120; ++tick) {
+        encounter.UpdateBeforePlayer(kStep, tutorial, player);
+        player.Update(kStep, {}, 0.0f, 0.0f);
+        if (encounter.ResolveAfterPlayer(player)) {
+            return !encounter.HasTrainingMissile() &&
+                player.GetEvents().playerHits.size() == 1 &&
+                player.GetEvents().playerHits.front().result.shieldLayersLost > 0;
+        }
+    }
+    return false;
+}
 }
 
 int main() {
@@ -277,6 +317,11 @@ int main() {
         std::abs(missile30.z - missile60.z) < 0.001f &&
         std::abs(missile60.z - missile120.z) < 0.001f,
         "Tutorial missile position is independent of rendered FPS");
+    pass &= Check(NearWallDefenseHit(0.0f, 30.0f) &&
+        NearWallDefenseHit(0.0f, 40.65f) &&
+        NearWallDefenseHit(22.0f, 40.65f) &&
+        NearWallDefenseHit(-22.0f, 40.65f),
+        "Defense missile remains visible and hits near the mountain wall");
 
     if (pass) std::puts("PASS: tutorial targets and defense encounter");
     return pass ? 0 : 1;

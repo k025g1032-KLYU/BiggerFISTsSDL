@@ -155,15 +155,14 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
     const CockpitPresentation& cockpit, const ModelScene& scene,
     double elapsedSeconds, bool showBattleStatus, bool combatDataVisible,
     int outputWidth, int outputHeight, RadarDisplayMode radarMode,
-    const TutorialHudReveal* tutorialHudReveal) {
+    const HudRevealTimeline* hudReveal, bool allowTargets = true) {
     const auto revealed = [&](TutorialHudGroup group) {
-        return !tutorial || !tutorialHudReveal ||
-            tutorialHudReveal->IsVisible(group);
+        return !hudReveal || hudReveal->IsVisible(group);
     };
     const auto animate = [&](TutorialHudGroup group, std::size_t firstCommand) {
-        if (tutorial && tutorialHudReveal)
+        if (hudReveal)
             list.MoveRangeTowardCenter(firstCommand, outputWidth, outputHeight,
-                tutorialHudReveal->GetTravelProgress(group));
+                hudReveal->GetTravelProgress(group));
     };
     bool base = revealed(TutorialHudGroup::Base);
     bool armor = (!tutorial || tutorial->IsCockpitConnected()) &&
@@ -176,16 +175,17 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
         revealed(TutorialHudGroup::RightArm);
     bool dodge = (!tutorial || tutorial->GetStep() >= TutorialStep::Dodge) &&
         revealed(TutorialHudGroup::Dodge);
-    bool targets = !tutorial || tutorial->GetStep() >= TutorialStep::RocketPunch;
+    bool targets = allowTargets &&
+        (!tutorial || tutorial->GetStep() >= TutorialStep::RocketPunch);
     if (!tutorial && cockpit.IsStartupActive()) {
         const CockpitHudVisibility visible = cockpit.GetHudVisibility();
-        base = visible.base;
-        armor = visible.armor;
-        shields = visible.shield;
-        leftArm = visible.leftArm;
-        rightArm = visible.rightArm;
-        dodge = visible.dodge;
-        targets = visible.targets;
+        base = base && visible.base;
+        armor = armor && visible.armor;
+        shields = shields && visible.shield;
+        leftArm = leftArm && visible.leftArm;
+        rightArm = rightArm && visible.rightArm;
+        dodge = dodge && visible.dodge;
+        targets = targets && visible.targets;
     }
     char line[128]{};
     if (showBattleStatus && player.IsSystemOffline()) {
@@ -337,7 +337,8 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             list.Text("ENTER / START TO RETRY", 475, 326, 1.25f);
         }
     }
-    if (battle && battle->GetDefenseWarningRemaining() > 0.0f &&
+    if (showBattleStatus && battle &&
+        battle->GetDefenseWarningRemaining() > 0.0f &&
         (battle->IsPractice() || battle->GetPhase() == BattlePhase::Playing)) {
         list.Rectangle(493, 176, 294, 94,
             {0.02f, 0.03f, 0.05f, 0.45f});
@@ -356,9 +357,8 @@ void DrawCockpitOverlay(UiDrawList& list,
     list.SetPlacement(UiPlacement::Safe);
 }
 
-void DrawCockpitPresentation(UiDrawList& list,
+void DrawCockpitText(UiDrawList& list,
     const CockpitPresentation& cockpit) {
-    DrawCockpitOverlay(list, cockpit);
     if (cockpit.IsStartupActive()) {
         if (cockpit.IsStartupFinalCueVisible()) {
             list.Text("SUPER ROBOT BEAST G",
@@ -641,7 +641,7 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
     float damageVignetteAlpha, int outputWidth, int outputHeight,
     const TutorialEncounter* tutorialEncounter, RadarDisplayMode radarMode,
     const TutorialIntroPresentation* tutorialIntro,
-    const TutorialHudReveal* tutorialHudReveal,
+    const HudRevealTimeline* hudReveal,
     AimGuideMode aimGuideMode, bool combatThirdPerson) {
     list.Clear();
     if ((flow.phase == FlowPhase::Tutorial || flow.phase == FlowPhase::Day1 ||
@@ -691,7 +691,13 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
         }
         if (flow.presentation == FlowPresentation::Normal) {
             if (cockpit.GetMode() == CockpitMode::EmergencyReboot) {
-                DrawCockpitPresentation(list, cockpit);
+                DrawCockpitOverlay(list, cockpit);
+                if (hudReveal)
+                    DrawHud(list, player, battle, tutorial, tutorialEncounter,
+                        cockpit, scene, elapsedSeconds, false,
+                        combatDataVisible, outputWidth, outputHeight, radarMode,
+                        hudReveal, false);
+                DrawCockpitText(list, cockpit);
                 return;
             }
             if (damageVignetteAlpha > 0.0f) {
@@ -707,23 +713,24 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
             const bool briefing = tutorialIntro && tutorialIntro->IsActive() &&
                 flow.phase == FlowPhase::Tutorial;
             if (cockpit.IsActive()) {
-                DrawCockpitPresentation(list, cockpit);
+                DrawCockpitOverlay(list, cockpit);
                 if (!briefing && (tutorial || cockpit.IsStartupActive()))
                     DrawHud(list, player, battle, tutorial, tutorialEncounter,
                         cockpit, scene, elapsedSeconds, false,
                         combatDataVisible, outputWidth, outputHeight, radarMode,
-                        tutorialHudReveal);
+                        hudReveal);
+                DrawCockpitText(list, cockpit);
             } else if (!briefing) {
                 DrawHud(list, player, battle, tutorial, tutorialEncounter,
                     cockpit, scene, elapsedSeconds, true,
                     combatDataVisible, outputWidth, outputHeight, radarMode,
-                    tutorialHudReveal);
-            } else if (tutorialHudReveal &&
-                tutorialHudReveal->IsVisible(TutorialHudGroup::Base)) {
+                    hudReveal);
+            } else if (hudReveal &&
+                hudReveal->IsVisible(TutorialHudGroup::Base)) {
                 DrawHud(list, player, battle, tutorial, tutorialEncounter,
                     cockpit, scene, elapsedSeconds, false,
                     combatDataVisible, outputWidth, outputHeight, radarMode,
-                    tutorialHudReveal);
+                    hudReveal);
             }
             if (!briefing && !cockpit.IsStartupActive() &&
                 (!battle || battle->IsPractice() ||
@@ -835,5 +842,12 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
         list.Rectangle(0, -720.0f + 720.0f * flow.curtainAmount,
             1280, 720, {0, 0, 0, 1});
         list.SetPlacement(UiPlacement::Safe);
+        if (flow.presentation == FlowPresentation::Opening &&
+            cockpit.IsStartupActive() && !tutorial && hudReveal) {
+            DrawHud(list, player, battle, tutorial, tutorialEncounter,
+                cockpit, scene, elapsedSeconds, false, combatDataVisible,
+                outputWidth, outputHeight, radarMode, hudReveal);
+            DrawCockpitText(list, cockpit);
+        }
     }
 }

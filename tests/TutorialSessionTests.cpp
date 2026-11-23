@@ -60,6 +60,12 @@ int main() {
         "next tutorial step is a new stage contact");
     success &= Check(tutorial.GetStep() == TutorialStep::Mobility &&
         tutorial.IsCockpitConnected(), "VisualLink connects cockpit");
+    player.cameraDriving = false;
+    player.cameraYaw += 0.1f;
+    tutorial.Update(1.0f / 60.0f, {}, player);
+    success &= Check(tutorial.IsCockpitConnected() &&
+        tutorial.GetStep() == TutorialStep::Mobility,
+        "VisualLink completion remains valid after the view detaches");
     Wait(tutorial, player);
     player.cameraYaw = 2.2f;
     player.playerPosition.z = 5.1f;
@@ -73,6 +79,10 @@ int main() {
         "Punch uses its own voice clip");
     fullInput.shiftDown = true;
     fullInput.rightMouseDown = true;
+    fullInput.switchView.pressed = true;
+    fullInput.toggleThirdPerson.pressed = true;
+    fullInput.lookX = 0.5f;
+    fullInput.lookY = -0.25f;
     const GameInput punchInput = tutorial.FilterInput(fullInput);
     success &= Check(punchInput.leftMouseDown && punchInput.rightMouseDown &&
         punchInput.leftPunchKeyDown && !punchInput.allowRocketCharge &&
@@ -117,6 +127,11 @@ int main() {
         !defenseInput.rightMouseDown && !defenseInput.allowRocketCharge &&
         !defenseInput.dodge.pressed,
         "Defense locks movement and attacks while the shield is demonstrated");
+    success &= Check(defenseInput.switchView.pressed &&
+        defenseInput.toggleThirdPerson.pressed &&
+        defenseInput.lookX == fullInput.lookX &&
+        defenseInput.lookY == fullInput.lookY,
+        "Defense keeps manual view and third-person inspection available");
     player.playerHit = true;
     player.defenseIntercepted = true;
     tutorial.Update(1.0f / 60.0f, {}, player);

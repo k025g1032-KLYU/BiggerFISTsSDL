@@ -123,17 +123,25 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
     }
     const bool wasSystemOffline = IsSystemOffline();
     events_ = {};
-    if (!tutorialDefenseFacing_ && input.switchView.pressed)
-        camera_.ToggleObservationMode(player_.GetBodyYaw());
     float defenseFacingRatio = 0.0f;
     if (tutorialDefenseFacing_) {
+        const float previousFacingElapsed = tutorialDefenseFacingElapsed_;
         tutorialDefenseFacingElapsed_ = std::min(kTutorialDefenseTurnDuration,
             tutorialDefenseFacingElapsed_ + static_cast<float>(deltaSeconds));
         const float progress = tutorialDefenseFacingElapsed_ /
             kTutorialDefenseTurnDuration;
         defenseFacingRatio = progress * progress * (3.0f - 2.0f * progress);
-        camera_.SetTutorialDefenseFacingProgress(defenseFacingRatio);
+        if (previousFacingElapsed < kTutorialDefenseTurnDuration) {
+            camera_.SetTutorialDefenseFacingProgress(defenseFacingRatio);
+        } else {
+            if (input.switchView.pressed)
+                camera_.ToggleObservationMode(player_.GetBodyYaw());
+            if (camera_.GetControlMode() == CameraControlMode::Observation)
+                camera_.UpdateLook(mouseDeltaX, mouseDeltaY);
+        }
     } else {
+        if (input.switchView.pressed)
+            camera_.ToggleObservationMode(player_.GetBodyYaw());
         camera_.UpdateLook(mouseDeltaX, mouseDeltaY);
     }
     camera_.UpdateControl(static_cast<float>(deltaSeconds), player_.GetBodyYaw());

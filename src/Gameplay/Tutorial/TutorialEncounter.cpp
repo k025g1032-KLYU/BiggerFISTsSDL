@@ -15,6 +15,8 @@ constexpr std::string_view kTrainingMissileId = "target_tutorial_missile";
 constexpr float kTargetHeight = 4.55f;
 constexpr float kTargetRadius = 1.25f;
 constexpr float kTrainingMissileDistance = 18.0f;
+constexpr float kTrainingMinimumFlightDistance = 6.0f;
+constexpr float kTrainingWallClearance = 0.1f;
 constexpr float kBattlefieldMinimumZ = -16.0f;
 constexpr float kBattlefieldMaximumZ = 42.0f;
 
@@ -114,15 +116,32 @@ void TutorialEncounter::SpawnTrainingMissile(FirstPersonGame& player) {
     missileTargetPosition_ = player.GetPlayer().GetPosition();
     missileTargetPosition_.y += FirstPersonTuning::kPlayerColliderCenterHeight;
     missilePosition_ = missileTargetPosition_;
-    missilePosition_.z += kTrainingMissileDistance;
+    missilePosition_.z = std::min(missilePosition_.z + kTrainingMissileDistance,
+        FirstPersonTuning::kBattlefieldMaximumZ -
+        config_.projectile.missileRadius - kTrainingWallClearance);
+    const float forwardDistance = missilePosition_.z - missileTargetPosition_.z;
+    const bool useDirectApproach = forwardDistance < kTrainingMinimumFlightDistance;
+    if (useDirectApproach) {
+        const float sideDistance = std::sqrt(std::max(0.0f,
+            kTrainingMinimumFlightDistance * kTrainingMinimumFlightDistance -
+            forwardDistance * forwardDistance));
+        missilePosition_.x += missileTargetPosition_.x >= 0.0f
+            ? -sideDistance : sideDistance;
+    }
     missilePosition_.y = std::clamp(missilePosition_.y,
         config_.enemy.combatHeightMinimum,
         config_.enemy.combatHeightMaximum);
     previousMissilePosition_ = missilePosition_;
-    missileDirection_ = {0.0f, 0.0f, -1.0f};
+    missileDirection_ = useDirectApproach
+        ? Vector3{(missileTargetPosition_.x - missilePosition_.x) /
+                kTrainingMinimumFlightDistance, 0.0f,
+            (missileTargetPosition_.z - missilePosition_.z) /
+                kTrainingMinimumFlightDistance}
+        : Vector3{0.0f, 0.0f, -1.0f};
     missileTurnStartDirection_ = missileDirection_;
     missileTurnElapsed_ = 0.0f;
-    missileFlightState_ = MissileFlightState::Outbound;
+    missileFlightState_ = useDirectApproach
+        ? MissileFlightState::DirectApproach : MissileFlightState::Outbound;
     missileActive_ = player.SpawnTarget({std::string(kTrainingMissileId),
         missilePosition_, 1, {}, false, config_.projectile.missileRadius,
         1.0f, TargetDisplayKind::Projectile});

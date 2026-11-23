@@ -63,13 +63,10 @@ GameInput TutorialSession::FilterInput(GameInput input) const {
         input.dodge = {};
     } else if (step_ == TutorialStep::Defense) {
         input.moveX = input.moveY = 0.0f;
-        input.lookX = input.lookY = 0.0f;
         input.leftPunchKeyDown = input.rightPunchKeyDown = false;
         input.leftMouseDown = input.rightMouseDown = false;
         input.leftGamepadRocketDown = input.rightGamepadRocketDown = false;
         input.allowRocketCharge = false;
-        input.switchView = {};
-        input.toggleThirdPerson = {};
         input.dodge = {};
     }
     return input;

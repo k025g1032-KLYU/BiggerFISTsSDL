@@ -203,6 +203,47 @@ int main() {
     camera.ToggleObservationMode(0.0f);
     success &= Expect(camera.GetControlMode() == CameraControlMode::Driving,
         "Already aligned observation returns immediately");
+    camera.BeginTutorialVisualCheck();
+    camera.UpdateLook(300.0f, 0.0f);
+    camera.BeginTutorialDefenseFacing();
+    camera.SetTutorialDefenseFacingProgress(1.0f);
+    camera.UpdateLook(100.0f, 0.0f);
+    success &= Expect(camera.GetControlMode() == CameraControlMode::Observation &&
+        camera.GetYaw() > 0.0f,
+        "Defense facing preserves a detached camera after the turn");
+
+    FirstPersonGame defenseViewGame(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    defenseViewGame.SetTutorialDefenseFacing(true);
+    for (int tick = 0; tick < 25; ++tick)
+        defenseViewGame.Update(1.0 / 60.0, {}, 100.0f, 0.0f);
+    success &= Expect(Near(defenseViewGame.GetCamera().GetYaw(), 0.0f) &&
+        defenseViewGame.GetCamera().ShouldBodyFollowCamera(),
+        "Connected view remains locked forward during Defense");
+    GameInput detachView{};
+    detachView.switchView.pressed = true;
+    defenseViewGame.Update(1.0 / 60.0, detachView, 100.0f, 0.0f);
+    const float detachedYaw = defenseViewGame.GetCamera().GetYaw();
+    defenseViewGame.Update(1.0 / 60.0, {}, 100.0f, 0.0f);
+    defenseViewGame.SetTutorialDefenseFacing(false);
+    success &= Expect(!defenseViewGame.GetCamera().ShouldBodyFollowCamera() &&
+        defenseViewGame.GetCamera().GetYaw() > detachedYaw &&
+        Near(defenseViewGame.GetPlayer().GetBodyYaw(), 0.0f),
+        "Defense allows manual detachment without turning the body");
+    FirstPersonGame observedDefense(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    observedDefense.BeginTutorialVisualCheck();
+    observedDefense.Update(1.0 / 60.0, {}, 300.0f, 0.0f);
+    observedDefense.SetTutorialDefenseFacing(true);
+    for (int tick = 0; tick < 24; ++tick)
+        observedDefense.Update(1.0 / 60.0, {}, 0.0f, 0.0f);
+    observedDefense.Update(1.0 / 60.0, {}, 100.0f, 0.0f);
+    const float observedYaw = observedDefense.GetCamera().GetYaw();
+    observedDefense.SetTutorialDefenseFacing(false);
+    success &= Expect(!observedDefense.GetCamera().ShouldBodyFollowCamera() &&
+        observedYaw > 0.0f &&
+        Near(observedDefense.GetPlayer().GetBodyYaw(), 0.0f),
+        "Defense preserves an already detached view through its forward turn");
 
     const ModelInstance targetBefore = game.GetScene().models.front();
     game.Update(0.25, input, 100.0f, -50.0f);

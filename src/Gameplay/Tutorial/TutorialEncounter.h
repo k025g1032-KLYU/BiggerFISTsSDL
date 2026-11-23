@@ -53,6 +53,6 @@ private:
     Vector3 missileTurnStartDirection_{0.0f, 0.0f, -1.0f};
     Vector3 missileTargetPosition_{};
     float missileTurnElapsed_ = 0.0f;
-    enum class MissileFlightState { Outbound, Turning, BaseRun };
+    enum class MissileFlightState { Outbound, Turning, BaseRun, DirectApproach };
     MissileFlightState missileFlightState_ = MissileFlightState::Outbound;
 };

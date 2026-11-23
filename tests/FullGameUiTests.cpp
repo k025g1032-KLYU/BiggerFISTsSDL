@@ -2024,6 +2024,61 @@ int main() {
     pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
         12, 1.2f) >= 0, "Base HP reaches its original destination");
 
+    flow.phase = FlowPhase::Day1;
+    cockpit.Start(CockpitMode::QuickStartup);
+    CockpitHudReveal cockpitReveal;
+    cockpitReveal.StartStartup();
+    BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::Both, nullptr, &cockpitReveal);
+    const std::size_t hiddenStartupCommands = list.GetCommands().size();
+    cockpitReveal.UpdateStartup(cockpit.GetHudVisibility());
+    BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::Both, nullptr, &cockpitReveal);
+    pass &= Check(list.GetCommands().size() > hiddenStartupCommands &&
+        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0 &&
+        FindText(list, "COMBAT STARTUP", 460, 152, 1.2f) >= 0,
+        "startup draws a centered Base group under readable check text");
+    flow.presentation = FlowPresentation::Opening;
+    BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::Both, nullptr, &cockpitReveal);
+    const int openingCurtain = FindRectangle(list, 0, -720.0f +
+        720.0f * flow.curtainAmount, 1280, 720);
+    pass &= Check(FindText(list, "COMBAT STARTUP", 460, 152, 1.2f) >
+            openingCurtain &&
+        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0,
+        "startup HUD and check text remain visible above the opening curtain");
+    flow.presentation = FlowPresentation::Normal;
+    cockpit.Reset();
+    cockpit.SetEmergency(true, 3.0f);
+    cockpitReveal.StartReboot();
+    BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::Both, nullptr, &cockpitReveal);
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
+            12, 1.2f) < 0 &&
+        FindText(list, "DODGE", 610, 610, 1.3f) < 0,
+        "shutdown keeps all HUD groups hidden before reboot");
+    for (int tick = 60; tick >= 6; --tick) {
+        cockpit.SetEmergency(true, static_cast<float>(tick) / 60.0f);
+        cockpitReveal.UpdateReboot(static_cast<float>(tick) / 60.0f);
+    }
+    BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
+        false, scene, list, 0.0f, 1280, 720, nullptr,
+        RadarDisplayMode::Both, nullptr, &cockpitReveal);
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
+            12, 1.2f) >= 0 &&
+        FindText(list, "DODGE", 610, 610, 1.3f) >= 0 &&
+        FindText(list, "FWD", 1151.5f, 440.0f) < 0 &&
+        FindRectangle(list, 460, 222, 286, 184) < 0 &&
+        FindRectangle(list, 460, 454, 332, 46) < 0 &&
+        FindText(list, "SYSTEM ALL GREEN", 470, 465, 1.8f) >= 0,
+        "reboot restores six groups without radar or extra text panels");
+    cockpit.Reset();
+    cockpitReveal.Finish();
+
     for (const auto [width, height] : {std::pair{1280, 720},
             std::pair{1600, 900}, std::pair{1600, 1000},
             std::pair{2560, 1080}}) {

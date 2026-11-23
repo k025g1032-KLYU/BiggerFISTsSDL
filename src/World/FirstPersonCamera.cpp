@@ -57,7 +57,8 @@ void FirstPersonCamera::SetTutorialBaseBriefingProgress(float progress) {
 void FirstPersonCamera::BeginTutorialDefenseFacing() {
     defenseStartYaw_ = yaw_;
     defenseStartPitch_ = pitch_;
-    controlMode_ = CameraControlMode::Driving;
+    if (controlMode_ == CameraControlMode::AligningToDriving)
+        controlMode_ = CameraControlMode::Observation;
 }
 
 void FirstPersonCamera::SetTutorialDefenseFacingProgress(float progress) {

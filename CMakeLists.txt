@@ -603,6 +603,7 @@ add_test(NAME TutorialIntroPresentationTests COMMAND TutorialIntroPresentationTe
 add_executable(TutorialHudRevealTests EXCLUDE_FROM_ALL
     tests/TutorialHudRevealTests.cpp
     src/Gameplay/Tutorial/TutorialHudReveal.cpp
+    src/Gameplay/Cockpit/CockpitPresentation.cpp
     src/Platform/FixedStepClock.cpp
 )
 target_include_directories(TutorialHudRevealTests PRIVATE src)
