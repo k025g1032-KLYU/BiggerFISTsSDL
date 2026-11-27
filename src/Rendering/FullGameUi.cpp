@@ -188,7 +188,8 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
         targets = targets && visible.targets;
     }
     char line[128]{};
-    if (showBattleStatus && player.IsSystemOffline()) {
+    if (showBattleStatus && player.IsSystemOffline() &&
+        (!battle || battle->GetPhase() != BattlePhase::GameOver)) {
         std::snprintf(line, sizeof(line), "SYSTEM OFFLINE %.1f",
             static_cast<double>(player.GetOfflineRemaining()));
         list.Text(line, 470, 42, 2.0f);
@@ -690,7 +691,8 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
             DrawCockpitOverlay(list, cockpit);
         }
         if (flow.presentation == FlowPresentation::Normal) {
-            if (cockpit.GetMode() == CockpitMode::EmergencyReboot) {
+            const bool gameOver = battle && battle->GetPhase() == BattlePhase::GameOver;
+            if (!gameOver && cockpit.GetMode() == CockpitMode::EmergencyReboot) {
                 DrawCockpitOverlay(list, cockpit);
                 if (hudReveal)
                     DrawHud(list, player, battle, tutorial, tutorialEncounter,
@@ -712,7 +714,7 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
             list.SetPlacement(UiPlacement::Safe);
             const bool briefing = tutorialIntro && tutorialIntro->IsActive() &&
                 flow.phase == FlowPhase::Tutorial;
-            if (cockpit.IsActive()) {
+            if (!gameOver && cockpit.IsActive()) {
                 DrawCockpitOverlay(list, cockpit);
                 if (!briefing && (tutorial || cockpit.IsStartupActive()))
                     DrawHud(list, player, battle, tutorial, tutorialEncounter,

@@ -280,10 +280,146 @@ void WaitTutorial(TutorialSession& tutorial, TutorialObservation& observation) {
     for (int tick = 0; tick < 80; ++tick)
         tutorial.Update(1.0f / 60.0f, {}, observation);
 }
+
+bool ShowsGameOver(const UiDrawList& list) {
+    return FindText(list, "MISSION FAILED", 485, 270, 2.5f) >= 0 &&
+        FindText(list, "ENTER / START TO RETRY", 475, 326, 1.25f) >= 0 &&
+        FindText(list, "SYSTEM OFFLINE", 500, 280, 2.0f) < 0 &&
+        FindText(list, "REBOOTING...", 525, 230, 1.6f) < 0 &&
+        FindRectangle(list, 0, 0, 1280, 720) < 0;
+}
+
+bool VerifyNeedleGameOver(int startingHp, bool lethalFollowup) {
+    constexpr float step = 1.0f / 60.0f;
+    BattleCombatConfig config;
+    config.boss.idleDecisionInterval = 100.0f;
+    config.boss.crystalSpikeInitialDelay = 100.0f;
+    config.boss.crystalCubeInitialDelay = 100.0f;
+    PlayerCombatConfig playerConfig;
+    playerConfig.maximumHitPoints = startingHp;
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 18.0f},
+        std::vector<FirstPersonTarget>{}, playerConfig);
+    CombatSession battle(BattlePreviewKind::Boss, player, {}, config);
+    battle.Start(true);
+    for (int tick = 0; tick < 600 &&
+            battle.GetBoss()->GetMode() == BossMode::Entrance; ++tick)
+        battle.Update(step, {}, 0.0f, 0.0f);
+    GameInput needle{};
+    needle.practiceCommand = PracticeCommand::BossNeedleCombo;
+    battle.Update(step, needle, 0.0f, 0.0f, true);
+
+    bool finisherHit = false;
+    for (int tick = 0; tick < 240 && !finisherHit &&
+            battle.GetPhase() == BattlePhase::Playing; ++tick) {
+        GameInput move{};
+        if (player.GetPlayer().GetImpactState() != PlayerImpactState::NeedleStun)
+            move.moveX = 1.0f;
+        battle.Update(step, move, 0.0f, 0.0f);
+        finisherHit = std::any_of(player.GetEvents().playerHits.begin(),
+            player.GetEvents().playerHits.end(), [](const PlayerHitFeedback& hit) {
+                return hit.type == PlayerHitType::NeedleFinisher;
+            });
+    }
+    if (!finisherHit || player.GetVitality().GetHitPoints() != startingHp - 1)
+        return false;
+
+    FlowScreenState flow{};
+    flow.phase = FlowPhase::Boss;
+    flow.presentation = FlowPresentation::Normal;
+    CockpitPresentation cockpit;
+    UiDrawList list;
+    ModelScene scene;
+    const auto draw = [&] {
+        BuildFullGameUi(flow, nullptr, &battle, player, 0.0, cockpit,
+            false, scene, list);
+    };
+    if (startingHp == 1) {
+        draw();
+        return battle.GetPhase() == BattlePhase::GameOver &&
+            !player.IsSystemOffline() && ShowsGameOver(list);
+    }
+    for (int tick = 0; tick < 95; ++tick) {
+        battle.Update(step, {}, 0.0f, 0.0f);
+        cockpit.SetEmergency(player.IsSystemOffline(), player.GetOfflineRemaining());
+    }
+    draw();
+    if (!player.IsSystemOffline() ||
+        FindText(list, "SYSTEM OFFLINE", 500, 280, 2.0f) < 0) return false;
+
+    if (lethalFollowup) {
+        player.ReceivePlayerHit(PlayerHitType::Projectile);
+        battle.Update(step, {}, 0.0f, 0.0f);
+        // Even a stale emergency presentation must yield to the battle result.
+        draw();
+        if (!player.IsSystemOffline() || battle.GetPhase() != BattlePhase::GameOver ||
+            !ShowsGameOver(list)) return false;
+        for (int tick = 0; tick < 240; ++tick)
+            battle.Update(step, {}, 0.0f, 0.0f);
+        draw();
+        if (!ShowsGameOver(list)) return false;
+        GameInput retry{};
+        retry.battleStart.pressed = true;
+        battle.Update(step, retry, 0.0f, 0.0f);
+        return battle.GetPhase() == BattlePhase::Countdown &&
+            !player.IsSystemOffline() &&
+            player.GetVitality().GetHitPoints() == startingHp;
+    }
+
+    bool showedReboot = false;
+    for (int tick = 0; tick < 240 && player.IsSystemOffline(); ++tick) {
+        battle.Update(step, {}, 0.0f, 0.0f);
+        cockpit.SetEmergency(player.IsSystemOffline(), player.GetOfflineRemaining());
+        if (!showedReboot && cockpit.IsAllGreenVisible()) {
+            draw();
+            showedReboot = FindText(list, "REBOOTING...", 525, 230, 1.6f) >= 0;
+        }
+    }
+    return showedReboot && !player.IsSystemOffline() &&
+        battle.GetPhase() == BattlePhase::Playing;
+}
+
+bool VerifyOfflineBaseFailure() {
+    constexpr float step = 1.0f / 60.0f;
+    BattleCombatConfig config;
+    config.enemy.generatorHitPoints = 1;
+    config.enemy.missileFireCooldown = 0.15f;
+    config.projectile.missileSpeed = 30.0f;
+    FirstPersonGame player(GameConfig{}, {20.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession battle(BattlePreviewKind::MissileUnit, player, {}, config);
+    battle.Start(true);
+    for (int tick = 0; tick < 900 && battle.IsDefenseBarrierActive() &&
+            battle.GetGeneratorHitPoints() > 0; ++tick)
+        battle.Update(step, {}, 0.0f, 0.0f);
+    if (battle.GetDefenseState() != DefenseState::ShieldFading) return false;
+    player.ReceivePlayerHit(PlayerHitType::NeedleFinisher);
+    CockpitPresentation cockpit;
+    for (int tick = 0; tick < 240 && battle.GetPhase() == BattlePhase::Playing; ++tick) {
+        battle.Update(step, {}, 0.0f, 0.0f);
+        cockpit.SetEmergency(player.IsSystemOffline(), player.GetOfflineRemaining());
+    }
+    FlowScreenState flow{};
+    flow.phase = FlowPhase::Day1;
+    flow.presentation = FlowPresentation::Normal;
+    UiDrawList list;
+    BuildFullGameUi(flow, nullptr, &battle, player, 0.0, cockpit,
+        false, ModelScene{}, list);
+    return battle.GetBaseHitPoints() == 0 && player.IsSystemOffline() &&
+        !player.GetVitality().IsDefeated() && battle.GetPhase() == BattlePhase::GameOver &&
+        ShowsGameOver(list);
+}
 }
 
 int main() {
     bool pass = true;
+    pass &= Check(VerifyNeedleGameOver(1, false),
+        "Fatal Needle finisher shows Game Over before shutdown");
+    pass &= Check(VerifyNeedleGameOver(2, true),
+        "Lethal hit during Needle shutdown shows Game Over and allows retry");
+    pass &= Check(VerifyNeedleGameOver(2, false),
+        "Surviving a Needle finisher still shows shutdown and completes reboot");
+    pass &= Check(VerifyOfflineBaseFailure(),
+        "Base destroyed during shutdown shows Game Over");
     pass &= Check(NextAimGuideMode(AimGuideMode::CrossAndCoverage) ==
             AimGuideMode::PunchTrajectory &&
         NextAimGuideMode(AimGuideMode::PunchTrajectory) ==

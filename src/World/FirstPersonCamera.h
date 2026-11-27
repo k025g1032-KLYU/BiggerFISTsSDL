@@ -18,6 +18,7 @@ public:
     void BeginTutorialDefenseFacing();
     void SetTutorialDefenseFacingProgress(float progress);
     void BeginTutorialCockpitAlignment(float bodyYaw);
+    void SnapToDriving(float bodyYaw);
     void AddShake(float strength, float duration);
     void Follow(const Vector3& cameraAnchor, double deltaSeconds,
         float movementSpeed = 0.0f);

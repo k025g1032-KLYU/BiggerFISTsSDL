@@ -426,6 +426,8 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
         wall->transparent = true;
     }
     if (ModelInstance* generator = FindModelById(scene_, "defense_generator")) {
+        generator->position = DefenseLayout::GeneratorPosition(
+            battle.GetConfig().combatAltitudeOffset);
         const bool visible = battle.GetDefenseState() ==
             DefenseState::ShieldActive;
         generator->opacity = visible ? 1.0f : 0.0f;

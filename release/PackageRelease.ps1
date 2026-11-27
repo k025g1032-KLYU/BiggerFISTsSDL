@@ -63,6 +63,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 foreach ($file in @('BiggerFISTsSDL.exe', 'SDL3.dll',
         'gameplay.cfg', 'telemetry.cfg', 'input.cfg', 'display.cfg',
         'combat-feedback.cfg', 'player-combat.cfg', 'battlefield-scene.cfg',
+        'combat-altitude.cfg',
         'battle-assets.cfg', 'day1-encounter.cfg', 'day2-encounter.cfg',
         'enemy-combat.cfg', 'projectile-combat.cfg', 'boss-combat.cfg',
         'unit-collision.cfg', 'story-pages.cfg',

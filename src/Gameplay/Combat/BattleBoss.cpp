@@ -1036,7 +1036,8 @@ void BattleBoss::UpdateCrystals(float seconds,
                         42.0f + config_.crystalRemoteSpawnMargin};
                     BossAttackEvent shot{type, spawn};
                     shot.direction = DirectionToProjectileTarget(spawn,
-                        DefenseLayout::kGeneratorPosition,
+                        DefenseLayout::GeneratorPosition(
+                            config_.combatAltitudeOffset),
                         ProjectileAimPlane::Horizontal);
                     shot.oscillationPhase = spike ? 0.0f
                         : static_cast<float>(sequence) *

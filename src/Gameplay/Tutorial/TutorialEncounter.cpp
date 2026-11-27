@@ -12,7 +12,6 @@
 
 namespace {
 constexpr std::string_view kTrainingMissileId = "target_tutorial_missile";
-constexpr float kTargetHeight = 4.55f;
 constexpr float kTargetRadius = 1.25f;
 constexpr float kTrainingMissileDistance = 18.0f;
 constexpr float kTrainingMinimumFlightDistance = 6.0f;
@@ -21,12 +20,12 @@ constexpr float kBattlefieldMinimumZ = -16.0f;
 constexpr float kBattlefieldMaximumZ = 42.0f;
 
 constexpr std::array<Vector3, 6> kTargetPositions{{
-    {-4.0f, kTargetHeight, 8.0f},
-    {4.0f, kTargetHeight, 8.0f},
-    {-8.0f, kTargetHeight, 16.0f},
-    {8.0f, kTargetHeight, 16.0f},
-    {-12.0f, kTargetHeight, 24.0f},
-    {12.0f, kTargetHeight, 24.0f},
+    {-4.0f, 0.0f, 8.0f},
+    {4.0f, 0.0f, 8.0f},
+    {-8.0f, 0.0f, 16.0f},
+    {8.0f, 0.0f, 16.0f},
+    {-12.0f, 0.0f, 24.0f},
+    {12.0f, 0.0f, 24.0f},
 }};
 }
 
@@ -46,8 +45,11 @@ void TutorialEncounter::ResetTargets(FirstPersonGame& player) {
     for (const std::string& id : oldIds) player.RemoveTarget(id);
     missileActive_ = false;
     for (std::size_t index = 0; index < kTargetPositions.size(); ++index) {
+        Vector3 position = kTargetPositions[index];
+        position.y = player.GetPlayer().GetPosition().y +
+            FirstPersonTuning::kShoulderHeight;
         player.SpawnTarget({"target_tutorial_" + std::to_string(index),
-            kTargetPositions[index], 1, {}, false, kTargetRadius});
+            position, 1, {}, false, kTargetRadius});
     }
 }
 

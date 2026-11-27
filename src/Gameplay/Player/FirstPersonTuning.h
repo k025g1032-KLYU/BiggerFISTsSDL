@@ -1,12 +1,14 @@
 #pragma once
 
+#include "Data/CombatAltitude.h"
+
 namespace FirstPersonTuning {
 // Values ported from the original game's CombatTuning.h.
 inline constexpr float kMoveAcceleration = 6.0f;
 inline constexpr float kMoveDeceleration = 7.0f;
 inline constexpr float kMaximumMoveSpeed = 4.8f;
 inline constexpr float kBodyTurnSpeed = 1.8f;
-inline constexpr float kPlayerInitialHeight = 1.7f;
+inline constexpr float kPlayerInitialHeight = CombatAltitude::kDefaultOffset;
 inline constexpr float kEyeHeight = 4.15f;
 inline constexpr float kCockpitStartupBodySinkDistance = 2.6f;
 inline constexpr float kCockpitStartupCameraSinkDistance = 0.3f;

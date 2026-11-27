@@ -1,0 +1,15 @@
+# Two-unit floor strip with a mirrored continuation of the adjoining UV edge.
+mtllib floor.mtl
+o RearFloorExtension
+v -6 0 1
+v 6 0 1
+v -6 0 -1
+v 6 0 -1
+vn 0 1 0
+vt 0 1
+vt 1 1
+vt 1 0.862069
+vt 0 0.862069
+s off
+usemtl 材質
+f 1/1/1 2/2/1 4/3/1 3/4/1

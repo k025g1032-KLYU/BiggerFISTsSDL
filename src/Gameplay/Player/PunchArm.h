@@ -2,6 +2,7 @@
 
 #include "Math/MathTypes.h"
 #include "Data/PlayerCombatConfig.h"
+#include "Data/CombatAltitude.h"
 
 #include <optional>
 
@@ -137,6 +138,7 @@ private:
     float rocketTravelDistance_ = 0.0f;
     float rocketMaximumRange_ = 0.0f;
     float rocketBaseAvoidanceDistance_ = 0.0f;
+    float combatAltitudeOffset_ = CombatAltitude::kDefaultOffset;
     float rocketPosePitch_ = 0.0f;
     float rocketPoseYaw_ = 0.0f;
     float returnPhaseStartPitch_ = 0.0f;

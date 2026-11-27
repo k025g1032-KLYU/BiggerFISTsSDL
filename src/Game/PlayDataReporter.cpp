@@ -90,7 +90,7 @@ bool IsBattle(FlowPhase phase) {
 std::string ConfigHash(const std::filesystem::path& directory,
     const std::filesystem::path& encounterDirectory, FlowPhase phase) {
     std::uint64_t hash = 14695981039346656037ull;
-    const char* common[] = {"player-combat.cfg", "enemy-combat.cfg",
+    const char* common[] = {"combat-altitude.cfg", "player-combat.cfg", "enemy-combat.cfg",
         "projectile-combat.cfg", "boss-combat.cfg", "unit-collision.cfg"};
     const auto add = [&](const std::filesystem::path& root, const char* name) {
         std::ifstream file(root / name, std::ios::binary);

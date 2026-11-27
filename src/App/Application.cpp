@@ -16,6 +16,7 @@
 #include "Data/ModelConfig.h"
 #include "Data/SceneConfig.h"
 #include "Data/SceneLoader.h"
+#include "Data/CombatAltitude.h"
 #include "Data/CombatFeedbackConfig.h"
 #include "Data/PlayerCombatConfig.h"
 #include "Data/BattleAssetCatalog.h"
@@ -42,6 +43,7 @@
 #include "Rendering/UiRenderer.h"
 #include "Rendering/BattleHitboxOverlay.h"
 #include "Collision/Collision.h"
+#include "World/DefenseLayout.h"
 
 #include <SDL3/SDL.h>
 
@@ -198,12 +200,36 @@ int Application::Run(const ApplicationOptions& options) {
     std::vector<FirstPersonTarget> firstPersonTargets;
     BattleAssetCatalog battleAssets;
     std::string loadError;
+    float combatAltitudeOffset = CombatAltitude::kDefaultOffset;
+    if ((options.firstPersonPreview || fullGame) &&
+        !CombatAltitude::Load(executableDirectory / "combat-altitude.cfg",
+            combatAltitudeOffset, loadError)) {
+        SDL_Log("%s", loadError.c_str());
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
     if (options.scenePreview || options.firstPersonPreview || fullGame) {
         const char* sceneName = (battlePreview || fullGame) ? "battlefield-scene.cfg" :
             (options.firstPersonPreview ? "first-person-scene.cfg" :
             (options.missileUnitModelPreview ? "missile-unit-scene.cfg" : "scene.cfg"));
         SceneConfig sceneConfig;
-        if (!LoadSceneConfig(executableDirectory / sceneName, sceneConfig, loadError) ||
+        if (!LoadSceneConfig(executableDirectory / sceneName, sceneConfig, loadError)) {
+            SDL_Log("%s", loadError.c_str());
+            SDL_DestroyWindow(window);
+            SDL_Quit();
+            return 1;
+        }
+        if (battlePreview || fullGame || options.firstPersonPreview) {
+            if (!sceneConfig.relativeCombatHeight) {
+                SDL_Log("Missing heightReference relative in %s", sceneName);
+                SDL_DestroyWindow(window);
+                SDL_Quit();
+                return 1;
+            }
+            CombatAltitude::ResolveScene(sceneConfig, combatAltitudeOffset);
+        }
+        if (
             !LoadSceneAssets(executableDirectory / "assets/models", sceneConfig,
                 meshes, previewScene, loadError,
                 (battlePreview || fullGame || options.firstPersonPreview)
@@ -357,7 +383,8 @@ int Application::Run(const ApplicationOptions& options) {
             playerCombatConfig);
         if (battlePreview) {
             BattleCombatConfig battleConfig;
-            if (!LoadBattleCombatConfig(executableDirectory, battleConfig, loadError)) {
+            if (!LoadBattleCombatConfig(executableDirectory, battleConfig,
+                    loadError, combatAltitudeOffset)) {
                 SDL_Log("%s", loadError.c_str());
                 renderer.Shutdown();
                 SDL_DestroyWindow(window);
@@ -653,6 +680,10 @@ int Application::Run(const ApplicationOptions& options) {
                         tutorialIntro.Reset();
                         tutorialHudReveal.CompleteAll();
                         firstPersonGame->SetTutorialDefenseFacing(false);
+                        if (!tutorialWasComplete) {
+                            firstPersonGame->SnapToDrivingView();
+                            combatThirdPerson = false;
+                        }
                         combatFeedback->StopTutorialVoice();
                         pendingTutorialPersonnelTicks = 0;
                         pendingTutorialVoicePath.clear();
@@ -718,7 +749,7 @@ int Application::Run(const ApplicationOptions& options) {
                             tutorialHudReveal.Reset();
                             BattleCombatConfig battleConfig;
                             if (!LoadBattleCombatConfig(executableDirectory,
-                                    battleConfig, loadError)) {
+                                    battleConfig, loadError, combatAltitudeOffset)) {
                                 SDL_Log("%s", loadError.c_str());
                                 exitCode = 1;
                                 isRunning = false;
@@ -738,7 +769,8 @@ int Application::Run(const ApplicationOptions& options) {
                             BattleCombatConfig battleConfig;
                             const char* encounterName = kind == BattlePreviewKind::Day1
                                 ? "day1-encounter.cfg" : "day2-encounter.cfg";
-                            if (!LoadBattleCombatConfig(executableDirectory, battleConfig, loadError) ||
+                            if (!LoadBattleCombatConfig(executableDirectory, battleConfig,
+                                    loadError, combatAltitudeOffset) ||
                                 (kind != BattlePreviewKind::Boss &&
                                 !LoadEncounterConfig(encounterDirectory / encounterName,
                                     encounter, loadError))) {
@@ -839,7 +871,7 @@ int Application::Run(const ApplicationOptions& options) {
                         tutorial->IsComplete() && !combatSession) {
                         BattleCombatConfig battleConfig;
                         if (!LoadBattleCombatConfig(executableDirectory,
-                                battleConfig, loadError)) {
+                                battleConfig, loadError, combatAltitudeOffset)) {
                             SDL_Log("%s", loadError.c_str());
                             exitCode = 1;
                             isRunning = false;
@@ -949,7 +981,7 @@ int Application::Run(const ApplicationOptions& options) {
                         if (tutorial->IsComplete() && !combatSession) {
                             BattleCombatConfig battleConfig;
                             if (!LoadBattleCombatConfig(executableDirectory,
-                                    battleConfig, loadError)) {
+                                    battleConfig, loadError, combatAltitudeOffset)) {
                                 SDL_Log("%s", loadError.c_str());
                                 exitCode = 1;
                                 isRunning = false;
@@ -964,6 +996,7 @@ int Application::Run(const ApplicationOptions& options) {
                         continue;
                     }
                 }
+                bool battleGameOver = false;
                 if (combatSession) {
                     if (combatSession->IsPractice()) {
                         tutorial->Update(static_cast<float>(FixedStepClock::kStepSeconds),
@@ -1064,12 +1097,15 @@ int Application::Run(const ApplicationOptions& options) {
                     combatSession->Update(static_cast<float>(FixedStepClock::kStepSeconds),
                         stepInput.game, stepInput.mouseDeltaX, stepInput.mouseDeltaY,
                         battlePreview && options.battlePreview == BattlePreviewKind::Boss);
+                    battleGameOver = combatSession->GetPhase() == BattlePhase::GameOver;
+                    if (battleGameOver)
+                        offlineRestartCuePlayed = false;
                     if (gameFlow && (gameFlow->IsBattlePhase() ||
                         combatSession->IsPractice())) {
                         const bool wasEmergency = cockpitPresentation.GetMode() ==
                             CockpitMode::EmergencyReboot;
                         cockpitPresentation.SetEmergency(
-                            firstPersonGame->IsSystemOffline(),
+                            !battleGameOver && firstPersonGame->IsSystemOffline(),
                             firstPersonGame->GetOfflineRemaining());
                         if (!wasEmergency && cockpitPresentation.GetMode() ==
                                 CockpitMode::EmergencyReboot)
@@ -1157,19 +1193,19 @@ int Application::Run(const ApplicationOptions& options) {
                 if (firstPersonGame->GetEvents().dodgeStarted) {
                     combatFeedback->PlayDodge();
                 }
-                if (firstPersonGame->GetEvents().systemRestarted) {
+                if (!battleGameOver && firstPersonGame->GetEvents().systemRestarted) {
                     combatFeedback->StopCue("systemOffline");
                     combatFeedback->SetRocketLaunchGain(0.35f);
                     if (!offlineRestartCuePlayed)
                         combatFeedback->PlaySystemRestart();
                     offlineRestartCuePlayed = false;
                 }
-                if (firstPersonGame->GetEvents().systemOfflineStarted) {
+                if (!battleGameOver && firstPersonGame->GetEvents().systemOfflineStarted) {
                     combatFeedback->PlayCue("systemOffline");
                     combatFeedback->SetRocketLaunchGain(0.08f);
                     offlineRestartCuePlayed = false;
                 }
-                if (firstPersonGame->IsSystemOffline()) {
+                if (!battleGameOver && firstPersonGame->IsSystemOffline()) {
                     const float remaining = firstPersonGame->GetOfflineRemaining();
                     if (!offlineRestartCuePlayed && remaining > 0.0f &&
                         remaining <= 1.0f) {
@@ -1227,12 +1263,16 @@ int Application::Run(const ApplicationOptions& options) {
             }
             if (options.dynamicTargetSmokeTest) {
                 bool updated = true;
+                const float targetHeight =
+                    firstPersonGame->GetPlayer().GetPosition().y +
+                    FirstPersonTuning::kShoulderHeight;
                 if (renderedFrames == 5) {
                     updated = firstPersonGame->SpawnTarget(
-                        {"target_dynamic", {0.0f, 4.55f, 10.0f}, 1});
+                        {"target_dynamic", {0.0f, targetHeight, 10.0f}, 1});
                 } else if (renderedFrames > 5 && renderedFrames < 25) {
                     updated = firstPersonGame->MoveTarget("target_dynamic",
-                        {0.05f * static_cast<float>(renderedFrames - 5), 4.55f, 10.0f});
+                        {0.05f * static_cast<float>(renderedFrames - 5),
+                            targetHeight, 10.0f});
                 } else if (renderedFrames == 25) {
                     updated = firstPersonGame->RemoveTarget("target_dynamic");
                 }

@@ -136,7 +136,8 @@ float CombatSession::GetDefenseBarrierOpacity() const {
 
 Vector3 CombatSession::GetDefenseTargetPosition() const {
     return defenseState_ == DefenseState::ShieldActive
-        ? DefenseLayout::kGeneratorPosition : DefenseLayout::kBasePosition;
+        ? DefenseLayout::GeneratorPosition(config_.combatAltitudeOffset)
+        : DefenseLayout::kBasePosition;
 }
 
 float CombatSession::GetBattlefieldMinimumZ() const {
@@ -151,11 +152,13 @@ void CombatSession::BreakDefenseGenerator() {
     defenseFadeRemaining_ = DefenseLayout::kBarrierFadeDuration;
     defenseWarningRemaining_ = kDefenseWarningDuration;
     feedbackEvents_.push_back(BattleFeedbackEvent::GeneratorDestroyed);
-    Vector3 explosionPosition = DefenseLayout::kGeneratorPosition;
+    Vector3 explosionPosition =
+        DefenseLayout::GeneratorPosition(config_.combatAltitudeOffset);
     explosionPosition.z += 0.5f;
     EmitExplosion(explosionPosition, 2.025f);
 
-    defenseShockwave_ = {true, DefenseLayout::kGeneratorPosition};
+    defenseShockwave_ = {true,
+        DefenseLayout::GeneratorPosition(config_.combatAltitudeOffset)};
     shockwaveTargets_.clear();
     for (BattleProjectile& projectile : projectiles_) {
         if (projectile.age < 0.0f) continue;
@@ -214,8 +217,8 @@ std::vector<BattleHitbox> CombatSession::GetHitboxes() const {
         generatorHitPoints_ > 0) {
         result.push_back({"defense_generator",
             BattleHitboxKind::DefenseGenerator,
-            DefenseLayout::kGeneratorPosition,
-            DefenseLayout::kGeneratorPosition,
+            DefenseLayout::GeneratorPosition(config_.combatAltitudeOffset),
+            DefenseLayout::GeneratorPosition(config_.combatAltitudeOffset),
             {0.0f, 0.0f, 1.0f}, DefenseLayout::kGeneratorRadius});
     }
     if ((IsPractice() || phase_ == BattlePhase::Playing) &&
@@ -863,16 +866,31 @@ void CombatSession::UpdateEnemies(float seconds) {
                 enemy.stateTimer += seconds;
                 if (enemy.stateTimer >= config_.enemy.landingPause) {
                     enemy.deploymentState = BattleEnemy::DeploymentState::TakingOff;
+                    enemy.stateTimer = 0.0f;
                 }
                 break;
             case BattleEnemy::DeploymentState::TakingOff:
-                enemy.position.y = std::min(enemy.combatHeight,
-                    enemy.position.y + config_.enemy.takeoffSpeed * seconds);
-                if (enemy.position.y >= enemy.combatHeight) {
+            {
+                const float speed = enemy.type == BattleEnemyType::MissileUnit
+                    ? config_.enemy.missileTakeoffSpeed
+                    : (enemy.type == BattleEnemyType::Bomber
+                        ? config_.enemy.bomberTakeoffSpeed
+                        : config_.enemy.chargeTakeoffSpeed);
+                const float baselineHeight = enemy.combatHeight -
+                    config_.combatAltitudeOffset + CombatAltitude::kDefaultOffset;
+                const float duration = std::max(0.0f,
+                    baselineHeight - config_.enemy.radius) / speed;
+                enemy.stateTimer += seconds;
+                const float progress = duration > 0.0f
+                    ? std::min(1.0f, enemy.stateTimer / duration) : 1.0f;
+                enemy.position.y = config_.enemy.radius +
+                    (enemy.combatHeight - config_.enemy.radius) * progress;
+                if (progress >= 1.0f) {
                     enemy.deploymentState = BattleEnemy::DeploymentState::Deployed;
                     enemy.deployed = true;
                 }
                 break;
+            }
             case BattleEnemy::DeploymentState::Deployed:
                 enemy.deployed = true;
                 break;
@@ -1240,7 +1258,7 @@ void CombatSession::UpdateProjectiles(float seconds) {
             config_.enemy.combatHeightMinimum,
             config_.enemy.combatHeightMaximum);
         player_.MoveTarget(projectile.id, projectile.position);
-        if (projectile.position.z < DefenseLayout::kRearBoundaryZ - 2.0f ||
+        if (projectile.position.z < DefenseLayout::kProjectileMinimumZ ||
             projectile.position.z > 44.0f ||
             projectile.position.x < -26.0f ||
             projectile.position.x > 26.0f) {
@@ -1265,7 +1283,9 @@ void CombatSession::ResolveProjectileImpacts() {
         Collision::SweepHit earliest{};
         const auto choose = [&](ImpactKind candidate,
             Collision::SweepHit hit) {
-            if (hit.didHit && (!earliest.didHit || hit.time < earliest.time)) {
+            if (hit.didHit && (!earliest.didHit || hit.time < earliest.time ||
+                (hit.time == earliest.time && candidate == ImpactKind::Generator &&
+                    kind == ImpactKind::ShieldWall))) {
                 kind = candidate;
                 earliest = hit;
             }
@@ -1278,7 +1298,7 @@ void CombatSession::ResolveProjectileImpacts() {
                     projectile.previousPosition, projectile.position, radius,
                     DefenseLayout::kWallZ, DefenseLayout::kWallMinimumX,
                     DefenseLayout::kWallMaximumX, DefenseLayout::kWallMinimumY,
-                    DefenseLayout::kWallMaximumY));
+                    DefenseLayout::WallMaximumY(config_.combatAltitudeOffset)));
         }
         if (defenseShockwave_.active &&
             defenseShockwave_.radius > defenseShockwave_.previousRadius &&
@@ -1295,12 +1315,12 @@ void CombatSession::ResolveProjectileImpacts() {
                 projectile.previousPosition, projectile.position, radius,
                 previousPlayerPosition, playerPosition,
                 FirstPersonTuning::kPlayerColliderRadius));
-        if (defenseState_ == DefenseState::ShieldActive &&
-            !IsShieldBlockedBomb(projectile.type)) {
+        if (defenseState_ == DefenseState::ShieldActive) {
             choose(ImpactKind::Generator,
                 Collision::SweepSphereAgainstSphere(
                     projectile.previousPosition, projectile.position, radius,
-                    {DefenseLayout::kGeneratorPosition,
+                    {DefenseLayout::GeneratorPosition(
+                        config_.combatAltitudeOffset),
                         DefenseLayout::kGeneratorRadius}));
         } else if (defenseState_ != DefenseState::ShieldActive) {
             choose(ImpactKind::Base,

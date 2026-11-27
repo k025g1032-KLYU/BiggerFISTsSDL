@@ -77,6 +77,7 @@ PunchArm::PunchArm(PunchArmSide side, PlayerCombatConfig config)
 }
 
 void PunchArm::Reset(const Vector3& playerPosition, float bodyYaw) {
+    combatAltitudeOffset_ = playerPosition.y;
     state_ = PunchArmState::Ready;
     attackType_ = PunchArmAttackType::None;
     chargeTimer_ = 0.0f;
@@ -284,7 +285,7 @@ float PunchArm::CalculateRocketBaseAvoidanceDistance(const Vector3& start,
         if (contactX < DefenseLayout::kWallMinimumX - margin ||
             contactX > DefenseLayout::kWallMaximumX + margin ||
             start.y < DefenseLayout::kWallMinimumY - margin ||
-            start.y > DefenseLayout::kWallMaximumY + margin) {
+            start.y > DefenseLayout::WallMaximumY(combatAltitudeOffset_) + margin) {
             return std::numeric_limits<float>::infinity();
         }
         return distance;

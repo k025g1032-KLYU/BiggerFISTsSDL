@@ -1,6 +1,7 @@
 #include "Data/BattleAssetCatalog.h"
 #include "Data/MeshData.h"
 #include "Data/SceneConfig.h"
+#include "Data/CombatAltitude.h"
 #include "Data/SceneLoader.h"
 #include "World/DefenseLayout.h"
 
@@ -25,7 +26,16 @@ int main(int argc, char** argv) {
     std::vector<MeshData> meshes;
     BattleAssetCatalog catalog;
     std::string error;
-    if (!LoadSceneConfig(configDirectory / "battlefield-scene.cfg", config, error) ||
+    if (!LoadSceneConfig(configDirectory / "battlefield-scene.cfg", config, error)) {
+        std::printf("FAIL: %s\n", error.c_str());
+        return 1;
+    }
+    if (!config.relativeCombatHeight) {
+        std::puts("FAIL: battlefield heights must be relative");
+        return 1;
+    }
+    CombatAltitude::ResolveScene(config, CombatAltitude::kDefaultOffset);
+    if (
         !LoadSceneAssets(modelDirectory, config, meshes, scene, error) ||
         !LoadBattleAssetCatalog(configDirectory / "battle-assets.cfg",
             modelDirectory, meshes, catalog, error)) {
@@ -45,7 +55,7 @@ int main(int argc, char** argv) {
     const ModelInstance& fullCockpit = *catalog.Find("cockpit");
     const ModelInstance& bodylessCockpit = *catalog.Find("cockpit_bodyless");
     if (fullCockpit.meshIndex == bodylessCockpit.meshIndex ||
-        meshes[fullCockpit.meshIndex].texturePath.filename() != "v4.png" ||
+        meshes[fullCockpit.meshIndex].texturePath.filename() != "v2.png" ||
         meshes[bodylessCockpit.meshIndex].texturePath.filename() != "v4.png" ||
         meshes[fullCockpit.meshIndex].indices.size() <=
             meshes[bodylessCockpit.meshIndex].indices.size() ||
@@ -87,6 +97,8 @@ int main(int argc, char** argv) {
     const ModelInstance* rearBoundary = FindModelById(scene, "rear_boundary");
     const ModelInstance* leftRearWall = FindModelById(scene, "left_wall_rear");
     const ModelInstance* rightRearWall = FindModelById(scene, "right_wall_rear");
+    const ModelInstance* leftEndWall = FindModelById(scene, "left_wall_base_end");
+    const ModelInstance* rightEndWall = FindModelById(scene, "right_wall_base_end");
     const ModelInstance* base = FindModelById(scene, "research_institute");
     const ModelInstance* generator = FindModelById(scene, "defense_generator");
     const auto generatorConfig = std::find_if(config.models.begin(),
@@ -101,24 +113,19 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (!rearBoundary ||
-        rearBoundary->position.z >= DefenseLayout::kRearBoundaryZ ||
-        !leftRearWall || !rightRearWall ||
+        rearBoundary->position.z != DefenseLayout::kProjectileMinimumZ ||
+        !leftRearWall || !rightRearWall || !leftEndWall || !rightEndWall ||
         leftRearWall->position.x != DefenseLayout::kWallMinimumX ||
-        rightRearWall->position.x != DefenseLayout::kWallMaximumX) {
+        rightRearWall->position.x != DefenseLayout::kWallMaximumX ||
+        leftEndWall->position.x != leftRearWall->position.x ||
+        rightEndWall->position.x != rightRearWall->position.x) {
         std::puts("FAIL: opened rear battlefield has no visible wall closure");
         return 1;
-    }
-    for (int index = 0; index < 4; ++index) {
-        const ModelInstance* floor = FindModelById(scene,
-            "floor_rear_" + std::to_string(index));
-        if (!floor || floor->position.z >= DefenseLayout::kWallZ) {
-            std::puts("FAIL: opened rear battlefield has no floor coverage");
-            return 1;
-        }
     }
     if (!base || base->position.x != DefenseLayout::kBasePosition.x ||
         base->position.y != DefenseLayout::kBasePosition.y ||
         base->position.z != DefenseLayout::kBasePosition.z ||
+        base->scale != DefenseLayout::kBaseModelScale ||
         !generator || generatorConfig == config.models.end() ||
         generatorConfig->relativeObjPath != "BaseShield/BaseShieldGame.obj" ||
         generator->scale != 1.0f ||
@@ -141,41 +148,50 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
-    const auto touchesWithoutOverlap = [&](const ModelInstance* oldWall,
-        const ModelInstance* newWall) {
-        if (!oldWall || !newWall ||
-            oldWall->meshIndex >= meshes.size() ||
-            newWall->meshIndex >= meshes.size() ||
-            meshes[oldWall->meshIndex].vertices.empty() ||
-            meshes[newWall->meshIndex].vertices.empty()) return false;
-        const auto zBounds = [&](const ModelInstance* wall) {
-            float minimum = std::numeric_limits<float>::max();
-            float maximum = std::numeric_limits<float>::lowest();
-            for (const MeshVertex& vertex : meshes[wall->meshIndex].vertices) {
-                minimum = std::min(minimum, vertex.position[0]);
-                maximum = std::max(maximum, vertex.position[0]);
+    const auto zBounds = [&](const ModelInstance* model) {
+        float minimum = std::numeric_limits<float>::infinity();
+        float maximum = -minimum;
+        if (model && model->meshIndex < meshes.size()) {
+            const float yaw = model->initialYDegrees * std::numbers::pi_v<float> / 180.0f;
+            for (const MeshVertex& vertex : meshes[model->meshIndex].vertices) {
+                const float z = model->position.z + model->scale *
+                    (-std::sin(yaw) * vertex.position[0] +
+                        std::cos(yaw) * vertex.position[2]);
+                minimum = std::min(minimum, z);
+                maximum = std::max(maximum, z);
             }
-            const float axisZ = -std::sin(wall->initialYDegrees *
-                std::numbers::pi_v<float> / 180.0f);
-            const float first = wall->position.z +
-                minimum * wall->scale * axisZ;
-            const float second = wall->position.z +
-                maximum * wall->scale * axisZ;
-            return std::pair{std::min(first, second),
-                std::max(first, second)};
-        };
-        const auto [oldNearEnd, oldFarEnd] = zBounds(oldWall);
-        const auto [newNearEnd, newFarEnd] = zBounds(newWall);
-        return oldNearEnd <= oldFarEnd && newNearEnd <= newFarEnd &&
-            std::abs(oldNearEnd - newFarEnd) < 0.001f &&
-            newNearEnd < rearBoundary->position.z;
+        }
+        return std::pair{minimum, maximum};
     };
-    if (!touchesWithoutOverlap(FindModelById(scene, "left_wall_0"),
-            leftRearWall) ||
-        !touchesWithoutOverlap(FindModelById(scene, "right_wall_0"),
-            rightRearWall)) {
-        std::puts("FAIL: rear side walls overlap or leave a gap at the existing wall seam");
+    const auto matches = [](float a, float b) { return std::abs(a - b) < 0.001f; };
+    const auto touches = [&](const ModelInstance* front, const ModelInstance* back) {
+        return matches(zBounds(front).first, zBounds(back).second);
+    };
+    const auto [baseBack, baseFront] = zBounds(base);
+    if (!matches(baseBack, DefenseLayout::kBasePosition.z - DefenseLayout::kBaseRadius) ||
+        !matches(baseFront, DefenseLayout::kWallZ - 1.0f) ||
+        !touches(FindModelById(scene, "left_wall_0"), leftRearWall) ||
+        !touches(FindModelById(scene, "right_wall_0"), rightRearWall) ||
+        !touches(leftRearWall, leftEndWall) || !touches(rightRearWall, rightEndWall) ||
+        !matches(zBounds(leftEndWall).first, rearBoundary->position.z) ||
+        !matches(zBounds(rightEndWall).first, rearBoundary->position.z)) {
+        std::puts("FAIL: Base bounds or rear wall seams do not match the battlefield layout");
         return 1;
+    }
+    for (int index = 0; index < 4; ++index) {
+        const std::string number = std::to_string(index);
+        const auto* rearFloor = FindModelById(scene, "floor_rear_" + number);
+        const auto* baseFloor = FindModelById(scene, "floor_base_" + number);
+        const auto* endFloor = FindModelById(scene, "floor_base_end_" + number);
+        if (!rearFloor || !baseFloor || !endFloor ||
+            baseFloor->position.x != rearFloor->position.x ||
+            endFloor->position.x != rearFloor->position.x ||
+            !touches(FindModelById(scene, "floor_" + number + "_0"), rearFloor) ||
+            !touches(rearFloor, baseFloor) || !touches(baseFloor, endFloor) ||
+            !matches(zBounds(endFloor).first, rearBoundary->position.z)) {
+            std::puts("FAIL: floor tiles leave gaps or overlaps behind the shield");
+            return 1;
+        }
     }
     std::printf("PASS: %zu battlefield instances and %zu battle meshes loaded\n",
         scene.models.size(), meshes.size());

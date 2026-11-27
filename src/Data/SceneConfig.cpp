@@ -109,6 +109,7 @@ bool LoadSceneConfig(const std::filesystem::path& configPath, SceneConfig& resul
 
     SceneConfig loaded;
     bool hasCamera = false;
+    bool hasHeightReference = false;
     unsigned modelFields = 0;
     std::size_t modelLine = 0;
     std::string line;
@@ -130,6 +131,16 @@ bool LoadSceneConfig(const std::filesystem::path& configPath, SceneConfig& resul
         std::getline(input, value);
         value = TrimWhitespace(value);
         const std::string location = PathToUtf8(configPath) + ":" + std::to_string(lineNumber) + ": ";
+
+        if (key == "heightReference") {
+            if (hasHeightReference || value != "relative" || !loaded.models.empty()) {
+                error = location + "expected one 'heightReference relative' before models";
+                return false;
+            }
+            loaded.relativeCombatHeight = true;
+            hasHeightReference = true;
+            continue;
+        }
 
         if (key == "camera") {
             std::array<float, 3> values{};

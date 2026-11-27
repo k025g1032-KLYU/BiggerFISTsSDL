@@ -18,7 +18,7 @@ template <typename T, std::size_t N, std::size_t M>
 bool LoadFields(const std::filesystem::path& path, T& output,
     const std::array<std::pair<std::string_view, float T::*>, N>& fields,
     const std::array<std::pair<std::string_view, int T::*>, M>& integerFields,
-    std::string& error) {
+    std::string& error, bool requireRelativeHeight = false) {
     std::ifstream input(path);
     if (!input) {
         error = "Could not open '" + ToUtf8(path) + "'";
@@ -26,6 +26,7 @@ bool LoadFields(const std::filesystem::path& path, T& output,
     }
     T parsed{};
     std::unordered_set<std::string> seen;
+    bool hasRelativeHeight = false;
     std::string line;
     int lineNumber = 0;
     while (std::getline(input, line)) {
@@ -42,6 +43,15 @@ bool LoadFields(const std::filesystem::path& path, T& output,
             error = "Invalid value in '" + ToUtf8(path) + "' line " +
                 std::to_string(lineNumber) + ": " + key;
             return false;
+        }
+        if (key == "heightReference") {
+            if (!requireRelativeHeight || valueText != "relative") {
+                error = "Invalid heightReference in '" + ToUtf8(path) +
+                    "' line " + std::to_string(lineNumber);
+                return false;
+            }
+            hasRelativeHeight = true;
+            continue;
         }
         bool found = false;
         for (const auto& [name, member] : fields) {
@@ -84,6 +94,10 @@ bool LoadFields(const std::filesystem::path& path, T& output,
         error = "Read error in '" + ToUtf8(path) + "'";
         return false;
     }
+    if (requireRelativeHeight && !hasRelativeHeight) {
+        error = "Missing heightReference relative in '" + ToUtf8(path) + "'";
+        return false;
+    }
     for (const auto& [name, member] : fields) {
         if (!seen.contains(std::string(name))) {
             error = "Missing key '" + std::string(name) + "' in '" + ToUtf8(path) + "'";
@@ -100,7 +114,7 @@ bool LoadFields(const std::filesystem::path& path, T& output,
     return true;
 }
 
-constexpr std::array<std::pair<std::string_view, float EnemyCombatConfig::*>, 51>
+constexpr std::array<std::pair<std::string_view, float EnemyCombatConfig::*>, 53>
     kEnemyFields{{
         {"radius", &EnemyCombatConfig::radius},
         {"dropStartHeight", &EnemyCombatConfig::dropStartHeight},
@@ -115,7 +129,9 @@ constexpr std::array<std::pair<std::string_view, float EnemyCombatConfig::*>, 51
         {"dropAcceleration", &EnemyCombatConfig::dropAcceleration},
         {"dropMaximumSpeed", &EnemyCombatConfig::dropMaximumSpeed},
         {"landingPause", &EnemyCombatConfig::landingPause},
-        {"takeoffSpeed", &EnemyCombatConfig::takeoffSpeed},
+        {"missileTakeoffSpeed", &EnemyCombatConfig::missileTakeoffSpeed},
+        {"bomberTakeoffSpeed", &EnemyCombatConfig::bomberTakeoffSpeed},
+        {"chargeTakeoffSpeed", &EnemyCombatConfig::chargeTakeoffSpeed},
         {"missileMoveSpeed", &EnemyCombatConfig::missileMoveSpeed},
         {"missilePatrolTurnSpeed", &EnemyCombatConfig::missilePatrolTurnSpeed},
         {"missileFireTurnSpeed", &EnemyCombatConfig::missileFireTurnSpeed},
@@ -348,7 +364,13 @@ constexpr std::array<std::pair<std::string_view, int BossCombatConfig::*>, 5>
 }
 
 bool LoadBattleCombatConfig(const std::filesystem::path& directory,
-    BattleCombatConfig& config, std::string& error) {
+    BattleCombatConfig& config, std::string& error,
+    float combatAltitudeOffset) {
+    if (!std::isfinite(combatAltitudeOffset) || combatAltitudeOffset < 0.0f ||
+        combatAltitudeOffset > CombatAltitude::kMaximumOffset) {
+        error = "Invalid combatAltitudeOffset";
+        return false;
+    }
     BattleCombatConfig parsed;
     using CollisionConfig = BattleCombatConfig::UnitCollisionConfig;
     constexpr std::array<std::pair<std::string_view, float CollisionConfig::*>, 9>
@@ -364,19 +386,28 @@ bool LoadBattleCombatConfig(const std::filesystem::path& directory,
             {"pushInertiaDuration", &CollisionConfig::pushInertiaDuration},
         }};
     if (!LoadFields(directory / "enemy-combat.cfg", parsed.enemy,
-            kEnemyFields, kEnemyIntegers, error) ||
+            kEnemyFields, kEnemyIntegers, error, true) ||
         !LoadFields(directory / "projectile-combat.cfg", parsed.projectile,
             kProjectileFields,
             std::array<std::pair<std::string_view, int ProjectileCombatConfig::*>, 0>{},
             error) ||
         !LoadFields(directory / "boss-combat.cfg", parsed.boss,
-            kBossFields, kBossIntegers, error) ||
+            kBossFields, kBossIntegers, error, true) ||
         !LoadFields(directory / "unit-collision.cfg", parsed.unitCollision,
             collisionFields,
             std::array<std::pair<std::string_view, int CollisionConfig::*>, 0>{},
             error)) {
         return false;
     }
+    parsed.combatAltitudeOffset = combatAltitudeOffset;
+    parsed.boss.combatAltitudeOffset = combatAltitudeOffset;
+    parsed.enemy.dropStartHeight += combatAltitudeOffset;
+    parsed.enemy.combatHeightMinimum += combatAltitudeOffset;
+    parsed.enemy.combatHeightMaximum += combatAltitudeOffset;
+    parsed.enemy.chargeCombatHeight += combatAltitudeOffset;
+    parsed.boss.hoverHeight += combatAltitudeOffset;
+    parsed.boss.entranceSpawnHeight += combatAltitudeOffset;
+    parsed.boss.crystalExitWorldY += combatAltitudeOffset;
     if (parsed.enemy.deploymentMaximumX <= parsed.enemy.deploymentMinimumX ||
         parsed.enemy.deploymentMaximumZ <= parsed.enemy.deploymentMinimumZ ||
         parsed.enemy.combatHeightMaximum < parsed.enemy.combatHeightMinimum ||

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Data/CombatAltitude.h"
+
 #include <filesystem>
 #include <string>
 
@@ -20,7 +22,9 @@ struct EnemyCombatConfig {
     float dropAcceleration = 60.0f;
     float dropMaximumSpeed = 42.0f;
     float landingPause = 1.5f;
-    float takeoffSpeed = 4.5f;
+    float missileTakeoffSpeed = 4.5f;
+    float bomberTakeoffSpeed = 4.5f;
+    float chargeTakeoffSpeed = 4.5f;
     float missileMoveSpeed = 3.5f;
     float missilePatrolTurnSpeed = 6.0f;
     float missileFireTurnSpeed = 8.0f;
@@ -78,6 +82,7 @@ struct ProjectileCombatConfig {
 };
 
 struct BossCombatConfig {
+    float combatAltitudeOffset = CombatAltitude::kDefaultOffset;
     float poseBlendSpeed = 6.0f;
     float cruisePoseBlendSpeed = 18.0f;
     int coreHitPoints = 20;
@@ -244,6 +249,7 @@ struct BossCombatConfig {
 };
 
 struct BattleCombatConfig {
+    float combatAltitudeOffset = CombatAltitude::kDefaultOffset;
     EnemyCombatConfig enemy;
     ProjectileCombatConfig projectile;
     BossCombatConfig boss;
@@ -261,4 +267,5 @@ struct BattleCombatConfig {
 };
 
 bool LoadBattleCombatConfig(const std::filesystem::path& directory,
-    BattleCombatConfig& config, std::string& error);
+    BattleCombatConfig& config, std::string& error,
+    float combatAltitudeOffset = CombatAltitude::kDefaultOffset);

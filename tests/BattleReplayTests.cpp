@@ -215,6 +215,69 @@ bool VerifyTutorialIntroPresentation() {
         shield->opacity == 1.0f;
 }
 
+bool VerifySkippedTutorialHandoff(const std::filesystem::path& configDirectory) {
+    using Intro = TutorialIntroPresentation;
+    for (const float offset : {1.7f, 5.0f}) {
+        BattleCombatConfig combat;
+        std::string error;
+        if (!LoadBattleCombatConfig(configDirectory, combat, error, offset))
+            return false;
+        const Vector3 generatorPosition = DefenseLayout::GeneratorPosition(offset);
+        for (const int skipTick : {Intro::kRiseStartTick - 1,
+                Intro::kRiseStartTick + 90, Intro::kRiseEndTick + 60}) {
+            FirstPersonGame player(GameConfig{}, {0.0f, 4.15f + offset, 0.0f},
+                std::vector<FirstPersonTarget>{});
+            player.Update(kStep, {}, 240.0f, 48.0f);
+            const float bodyYaw = player.GetPlayer().GetBodyYaw();
+            player.BeginTutorialBaseBriefing();
+            Intro intro;
+            intro.Start();
+            for (int tick = 0; tick < skipTick; ++tick) intro.Update();
+            player.SetTutorialBaseBriefingProgress(intro.GetBaseFacingProgress());
+            if (skipTick == Intro::kRiseEndTick + 60) {
+                player.BeginTutorialCockpitAlignment();
+                if (player.GetCamera().GetControlMode() !=
+                        CameraControlMode::AligningToDriving) return false;
+            }
+
+            ModelScene scene;
+            scene.models.front().id = "front_wall";
+            ModelInstance generator;
+            generator.id = "defense_generator";
+            generator.position = generatorPosition;
+            scene.models.push_back(generator);
+            FirstPersonScenePresenter presenter(scene);
+            BattleAssetCatalog assets;
+            presenter.SyncTutorial(player, assets, false);
+            presenter.ApplyTutorialIntro(intro);
+
+            intro.Reset();
+            player.SnapToDrivingView();
+            CombatSession practice(BattlePreviewKind::Practice, player, {}, combat);
+            presenter.Sync(player);
+            presenter.SyncBattle(practice, assets);
+
+            const auto hitboxes = practice.GetHitboxes();
+            const auto hitbox = std::find_if(hitboxes.begin(), hitboxes.end(),
+                [](const BattleHitbox& item) {
+                    return item.kind == BattleHitboxKind::DefenseGenerator;
+                });
+            const auto* model = FindModelById(presenter.GetScene(), generator.id);
+            const auto* wall = FindModelById(presenter.GetScene(), "front_wall");
+            if (hitbox == hitboxes.end() || !model || !wall ||
+                model->position.x != hitbox->center.x ||
+                model->position.y != hitbox->center.y ||
+                model->position.z != hitbox->center.z || wall->opacity != 1.0f ||
+                !player.GetCamera().ShouldBodyFollowCamera() ||
+                player.GetCamera().GetYaw() != bodyYaw ||
+                player.GetCamera().GetPitch() != 0.0f) return false;
+            player.Update(kStep, {}, 120.0f, 0.0f);
+            if (player.GetPlayer().GetBodyYaw() == bodyYaw) return false;
+        }
+    }
+    return true;
+}
+
 bool VerifyCockpitMount() {
     FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 0.0f},
         std::vector<FirstPersonTarget>{});
@@ -1037,6 +1100,10 @@ int main(int argc, char** argv) {
     }
     if (!VerifyTutorialIntroPresentation()) {
         std::puts("FAIL: tutorial briefing camera, generator or shield presentation");
+        return 1;
+    }
+    if (!VerifySkippedTutorialHandoff(configDirectory)) {
+        std::puts("FAIL: skipping the tutorial did not restore the generator or driving view");
         return 1;
     }
     if (!VerifyUltimateFormationPose()) {

@@ -93,6 +93,13 @@ void FirstPersonCamera::BeginTutorialCockpitAlignment(float bodyYaw) {
     UpdateControl(0.0f, bodyYaw);
 }
 
+void FirstPersonCamera::SnapToDriving(float bodyYaw) {
+    yaw_ = std::remainder(bodyYaw, 2.0f * std::numbers::pi_v<float>);
+    pitch_ = 0.0f;
+    stepPitchOffset_ = 0.0f;
+    controlMode_ = CameraControlMode::Driving;
+}
+
 void FirstPersonCamera::ToggleObservationMode(float bodyYaw) {
     if (controlMode_ == CameraControlMode::Driving ||
         controlMode_ == CameraControlMode::AligningToDriving) {

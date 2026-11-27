@@ -100,6 +100,7 @@ public:
     void BeginTutorialCockpitAlignment() {
         camera_.BeginTutorialCockpitAlignment(player_.GetBodyYaw());
     }
+    void SnapToDrivingView() { camera_.SnapToDriving(player_.GetBodyYaw()); }
     const PunchArm& GetLeftArm() const { return leftArm_; }
     const PunchArm& GetRightArm() const { return rightArm_; }
     const PlayerVitality& GetVitality() const { return vitality_; }

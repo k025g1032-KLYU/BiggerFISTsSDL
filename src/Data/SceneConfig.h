@@ -21,6 +21,7 @@ struct SceneModelConfig {
 
 struct SceneConfig {
     Vector3 cameraPosition{};
+    bool relativeCombatHeight = false;
     std::vector<SceneModelConfig> models;
 };
 

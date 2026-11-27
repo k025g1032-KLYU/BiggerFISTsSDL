@@ -770,6 +770,7 @@ set(RUNTIME_CONFIG_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/config/combat-feedback.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/player-combat.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/battlefield-scene.cfg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/combat-altitude.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/battle-assets.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/day1-encounter.cfg"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/day2-encounter.cfg"
@@ -870,6 +871,10 @@ file(GENERATE
 file(GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/battlefield-scene.cfg"
     INPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/battlefield-scene.cfg"
+)
+file(GENERATE
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/combat-altitude.cfg"
+    INPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/combat-altitude.cfg"
 )
 
 file(GENERATE

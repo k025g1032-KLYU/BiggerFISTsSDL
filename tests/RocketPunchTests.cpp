@@ -161,6 +161,16 @@ int main() {
         kSideLanePlayer, std::numbers::pi_v<float>).flightDistance;
     success &= Expect(openRange > barrierRange + 7.0f,
         "Breaking the wall extends side-lane Rocket Punch travel to the rear boundary");
+    constexpr Vector3 kRaisedSideLanePlayer{15.0f, 20.0f, 0.0f};
+    PunchArm raisedBarrierRoute(PunchArmSide::Left);
+    raisedBarrierRoute.Reset(kRaisedSideLanePlayer, std::numbers::pi_v<float>);
+    const float raisedBarrierRange = raisedBarrierRoute.GetRocketAimTrajectory(
+        kRaisedSideLanePlayer, std::numbers::pi_v<float>).flightDistance;
+    raisedBarrierRoute.SetDefenseBarrierActive(false);
+    const float raisedOpenRange = raisedBarrierRoute.GetRocketAimTrajectory(
+        kRaisedSideLanePlayer, std::numbers::pi_v<float>).flightDistance;
+    success &= Expect(raisedOpenRange > raisedBarrierRange + 7.0f,
+        "Raised shield collision top also limits Rocket Punch travel");
 
     PunchArm airborneRoute(PunchArmSide::Left);
     airborneRoute.Reset(kSideLanePlayer, std::numbers::pi_v<float>);

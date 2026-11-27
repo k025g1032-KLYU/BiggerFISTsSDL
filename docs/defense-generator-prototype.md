@@ -5,13 +5,15 @@ unchanged.
 
 ## Layout
 
-- The energy wall is at `z = -16` and covers `x = -24..24`, `y = 0..12`.
+- The energy wall is at `z = -16` and covers `x = -24..24`. Its collision
+  height runs from `y = 0` to `12 + (combatAltitudeOffset - 1.7)`.
 - The generator uses the `Target` model and a radius-1.25 hit sphere centered at
   `(0, 4.65, -16)`.
-- The Base is centered at `(0, 0, -24)` and uses its existing radius-7 collision
-  sphere.
-- Extra floor pieces, side-wall pieces and a rear wall close the playable area
-  behind the energy wall. The rear gameplay boundary is `z = -24`.
+- The Base is centered at `(0, 0, -31)` and uses a radius-14 collision sphere.
+  Its front reaches `z = -17`.
+- The rear floor and side walls meet the back wall at `z = -47`, two units
+  behind the Base. Projectiles can travel to this boundary. Units still use
+  `z = -24` as their rear movement limit after the energy wall disappears.
 
 ## Defense states
 

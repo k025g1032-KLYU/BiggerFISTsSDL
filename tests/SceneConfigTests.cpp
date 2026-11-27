@@ -1,4 +1,5 @@
 #include "Data/SceneConfig.h"
+#include "Data/CombatAltitude.h"
 
 #include <filesystem>
 #include <fstream>
@@ -119,6 +120,37 @@ int main() {
         "scale 1\nrotation 0 0\nspin 0 0\n");
     passed &= Expect(!LoadSceneConfig(configPath, config, error), "reject extra numeric fields");
 
+    WriteConfig(configPath, "heightReference relative\n" + validScene.substr(3));
+    passed &= Expect(LoadSceneConfig(configPath, config, error) &&
+        config.relativeCombatHeight, "read relative combat height marker");
+    SceneConfig raised = config;
+    raised.models.push_back({"floor", {}, {0.0f, 0.0f, 0.0f}});
+    CombatAltitude::ResolveScene(raised, 3.0f);
+    passed &= Expect(raised.cameraPosition.y == config.cameraPosition.y + 3.0f &&
+        raised.models[0].position.y == config.models[0].position.y + 3.0f &&
+        raised.models[1].position.y == config.models[1].position.y + 3.0f &&
+        raised.models.back().position.y == 0.0f,
+        "raise combat camera and targets together");
+    const auto altitudePath = std::filesystem::current_path() /
+        "combat-altitude-test.cfg";
+    float altitude = -1.0f;
+    WriteConfig(altitudePath, "combatAltitudeOffset 0\n");
+    passed &= Expect(CombatAltitude::Load(altitudePath, altitude, error) &&
+        altitude == 0.0f, "allow ground-level combat altitude");
+    WriteConfig(altitudePath, "combatAltitudeOffset 3.0\n");
+    passed &= Expect(CombatAltitude::Load(altitudePath, altitude, error) &&
+        altitude == 3.0f, "load raised combat altitude");
+    WriteConfig(altitudePath, "combatAltitudeOffset -1\n");
+    passed &= Expect(!CombatAltitude::Load(altitudePath, altitude, error) &&
+        error.find("line 1") != std::string::npos && altitude == 3.0f,
+        "reject invalid combat altitude with a line number");
+    WriteConfig(altitudePath, "combatAltitudeOffset 10\n");
+    passed &= Expect(CombatAltitude::Load(altitudePath, altitude, error) &&
+        altitude == 10.0f, "allow testing above the fixed shield wall");
+    WriteConfig(altitudePath, "combatAltitudeOffset 1001\n");
+    passed &= Expect(!CombatAltitude::Load(altitudePath, altitude, error) &&
+        altitude == 10.0f, "reject excessive altitude without changing the last value");
+    std::filesystem::remove(altitudePath);
     std::filesystem::remove(configPath);
     if (passed) {
         std::cout << "PASS: two model scene and invalid config cases\n";

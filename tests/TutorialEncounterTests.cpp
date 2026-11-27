@@ -155,6 +155,17 @@ int main() {
     encounter.Start(player);
     pass &= Check(ActiveTargets(player) == 6,
         "Tutorial begins with six original targets");
+    for (float offset : {0.0f, 3.0f}) {
+        FirstPersonGame elevated(GameConfig{}, {0.0f, offset + 4.15f, 0.0f},
+            std::vector<FirstPersonTarget>{});
+        TutorialEncounter elevatedEncounter;
+        elevatedEncounter.Start(elevated);
+        const FirstPersonTarget* target = FindTarget(elevated,
+            "target_tutorial_0");
+        pass &= Check(target &&
+            std::abs(target->position.y - (offset + 2.85f)) < 0.0001f,
+            "Tutorial targets follow the player combat altitude");
+    }
     const float expectedX[]{-4.0f, 4.0f, -8.0f, 8.0f, -12.0f, 12.0f};
     const float expectedZ[]{8.0f, 8.0f, 16.0f, 16.0f, 24.0f, 24.0f};
     for (int index = 0; index < 6; ++index) {
