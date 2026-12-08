@@ -54,6 +54,20 @@ int main(int argc, char** argv) {
         std::puts("FAIL: battle audio remained queued after stop");
         return 1;
     }
+    // Combat previews only initialize the shared audio clips.
+    feedback.PlayBattleEvent(BattleFeedbackEvent::BossTransmissionOpened);
+    if (!feedback.IsTutorialRadioBeepPlaying()) {
+        std::puts("FAIL: boss communications did not queue the shared radio beep");
+        return 1;
+    }
+    feedback.StopBattleAudio();
+    feedback.PlayBattleEvent(BattleFeedbackEvent::BossNeedleDashLaunched);
+    if (feedback.IsTutorialRadioBeepPlaying() ||
+        feedback.GetQueuedBattleVoiceCount() != 1) {
+        std::puts("FAIL: Needle dash did not queue one attack launch sound");
+        return 1;
+    }
+    feedback.StopBattleAudio();
     feedback.PlayBattleEvent(BattleFeedbackEvent::BossSpreadBurstExploded);
     feedback.PlayBattleEvent(BattleFeedbackEvent::ShieldedProjectileExploded);
     feedback.PlayBattleEvent(BattleFeedbackEvent::PunchImpact);

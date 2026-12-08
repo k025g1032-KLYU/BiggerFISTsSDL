@@ -884,8 +884,12 @@ int Application::Run(const ApplicationOptions& options) {
                     }
                     if (gameFlow->GetPhase() == FlowPhase::Tutorial &&
                         !tutorial->IsComplete()) {
+                        const auto& defenseShot = tutorialEncounter->GetDefenseShot();
                         firstPersonGame->SetTutorialDefenseFacing(
-                            tutorial->GetStep() == TutorialStep::Defense);
+                            tutorial->GetStep() == TutorialStep::Defense,
+                            defenseShot ? std::optional{defenseShot->spawn} : std::nullopt);
+                        if (tutorial->IsConfirming())
+                            firstPersonGame->BeginTutorialDefenseViewReturn();
                         GameInput tutorialInput = tutorial->FilterInput(stepInput.game);
                         tutorialEncounter->UpdateBeforePlayer(
                             static_cast<float>(FixedStepClock::kStepSeconds),
@@ -914,15 +918,11 @@ int Application::Run(const ApplicationOptions& options) {
                                     : BattleFeedbackEvent::ProjectileExploded);
                         }
                         const TutorialStep previousStep = tutorial->GetStep();
-                        const bool cockpitWasConnected = tutorial->IsCockpitConnected();
                         tutorial->Update(static_cast<float>(FixedStepClock::kStepSeconds),
-                            stepInput.game, ObserveTutorial(*firstPersonGame,
+                            tutorialInput, ObserveTutorial(*firstPersonGame,
                                 defenseContact),
                             combatFeedback->IsTutorialSystemVoicePlaying(),
                             combatFeedback->IsTutorialVoicePlaying());
-                        if (previousStep == TutorialStep::VisualLink &&
-                            !cockpitWasConnected && tutorial->IsCockpitConnected())
-                            firstPersonGame->BeginTutorialVisualCheck();
                         if (tutorial->GetStep() != previousStep) {
                             if (previousStep == TutorialStep::Defense)
                                 firstPersonGame->SetTutorialDefenseFacing(false);
@@ -1144,15 +1144,13 @@ int Application::Run(const ApplicationOptions& options) {
                             combatSession->GetWaveIndex() + 1,
                             combatSession->GetWaveCount());
                     }
-                } else if (!gameFlow) {
-                    firstPersonGame->Update(FixedStepClock::kStepSeconds, stepInput.game,
-                        stepInput.mouseDeltaX, stepInput.mouseDeltaY);
-                }
-                if (combatSession) {
                     for (const BattleFeedbackEvent feedbackEvent :
                             combatSession->GetFeedbackEvents()) {
                         combatFeedback->PlayBattleEvent(feedbackEvent);
                     }
+                } else if (!gameFlow) {
+                    firstPersonGame->Update(FixedStepClock::kStepSeconds, stepInput.game,
+                        stepInput.mouseDeltaX, stepInput.mouseDeltaY);
                 }
                 for (const BattleFeedbackEvent audioEvent : BuildPlayerAudioEvents(
                         firstPersonGame->GetEvents(),
@@ -1319,7 +1317,9 @@ int Application::Run(const ApplicationOptions& options) {
                 }
             } else if (gameFlow && gameFlow->GetPhase() == FlowPhase::Tutorial) {
                 firstPersonView->SyncTutorial(*firstPersonGame, battleAssets,
-                    tutorial->ShouldShowTargets());
+                    tutorial->ShouldShowTargets(),
+                    tutorialEncounter ? tutorialEncounter->GetTrainingMissileDirection()
+                        : std::nullopt);
                 firstPersonView->ApplyTutorialIntro(tutorialIntro);
             }
             if (gameFlow && (gameFlow->GetPhase() == FlowPhase::Tutorial ||
@@ -1413,6 +1413,7 @@ int Application::Run(const ApplicationOptions& options) {
                 DrawCombatAimGuide(uiDrawList, *firstPersonGame, scene,
                     uiOutputWidth, uiOutputHeight, aimGuideMode, false,
                     &*combatSession);
+                DrawBossAttackTransmission(uiDrawList, *combatSession);
             }
             if (showHitboxes && combatSession) {
                 BuildBattleHitboxOverlay(*combatSession, scene, uiDrawList);

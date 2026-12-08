@@ -34,6 +34,9 @@ Additional effects:
   Sadiquecat's page metadata and file properties; remote PCM was not compared.
 - Radio Beep 2 by backroomsaudiouoloads, under the Pixabay Content License
   https://pixabay.com/sound-effects/technology-radio-beep-2-487087/
+- ShatterSting and Swarmfall warning tones were synthesized for the game
+  from waveforms. The Swarmfall ring uses a procedural mesh and the game's
+  existing white pixel texture.
 
 Pixabay Content License summary:
 https://pixabay.com/service/license-summary/

@@ -253,7 +253,8 @@ add_dependencies(BiggerFISTsSDL CombatSoundAssets)
 
 set(ADDITIONAL_COMBAT_SOUNDS
     Engine.wav Sp2.wav Sp3.wav activate.wav dash.wav direction_set.wav
-    explosion.wav object-falling.wav overload_shutdown.wav sharp_whoosh.wav)
+    explosion.wav object-falling.wav overload_shutdown.wav sharp_whoosh.wav
+    boss_needle_warning.wav boss_barrage_warning.wav)
 add_custom_target(AdditionalCombatSoundAssets
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/assets/sound"

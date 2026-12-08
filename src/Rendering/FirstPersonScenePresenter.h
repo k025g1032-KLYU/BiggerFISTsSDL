@@ -3,6 +3,7 @@
 #include "World/ModelScene.h"
 
 #include <array>
+#include <optional>
 
 class FirstPersonGame;
 class PunchArm;
@@ -23,7 +24,7 @@ public:
     void QueueVisualEvents(const std::vector<BattleVisualEvent>& events);
     void AdvanceVisualTime(double seconds);
     void SyncTutorial(const FirstPersonGame& game, const BattleAssetCatalog& assets,
-        bool showTargets);
+        bool showTargets, std::optional<Vector3> missileDirection = std::nullopt);
     void ApplyTutorialIntro(const TutorialIntroPresentation& intro);
     void ClearDynamic();
     void SyncCockpit(const FirstPersonGame& game, const BattleAssetCatalog& assets,

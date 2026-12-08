@@ -10,6 +10,7 @@
 #include "World/DefenseLayout.h"
 #include "World/FirstPersonCamera.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,7 +76,10 @@ public:
     void ResolveTargetHits();
     void ResetCombatState();
     void UpdateLookOnly(float mouseDeltaX, float mouseDeltaY);
-    void SetTutorialDefenseFacing(bool enabled);
+    void SetTutorialDefenseFacing(bool enabled,
+        std::optional<Vector3> missileSpawn = std::nullopt);
+    void BeginTutorialDefenseViewReturn();
+    float GetCockpitYawForDraw(float interpolationAlpha) const;
     bool SpawnTarget(const FirstPersonTarget& target);
     bool MoveTarget(std::string_view id, const Vector3& position);
     bool RemoveTarget(std::string_view id);
@@ -156,8 +160,13 @@ private:
     std::vector<FirstPersonTarget> targets_;
     std::vector<FirstPersonTarget> initialTargets_;
     bool warmBackground_ = false;
+    enum class TutorialDefenseView { Forward, Returning, Manual };
     bool tutorialDefenseFacing_ = false;
+    TutorialDefenseView tutorialDefenseView_ = TutorialDefenseView::Forward;
     float tutorialDefenseFacingElapsed_ = 0.0f;
+    float tutorialDefenseCockpitTurn_ = 0.0f;
+    float tutorialDefenseCockpitOffset_ = 0.0f;
+    float previousTutorialDefenseCockpitOffset_ = 0.0f;
     double elapsedSeconds_ = 0.0;
     float maxArmDeltaTime_ = 0.05f;
     FirstPersonEvents events_{};

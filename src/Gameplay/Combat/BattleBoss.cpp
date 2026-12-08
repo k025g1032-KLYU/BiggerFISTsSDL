@@ -10,6 +10,11 @@
 #include <numbers>
 
 namespace {
+constexpr float kBarrageRingInitialRadius = 1.95f;
+constexpr float kBarrageRingOpenRadius = 3.2f;
+constexpr float kBarrageRingOpenDuration = 0.4f;
+constexpr float kBarrageRingGrowthPerSecond = 0.7f;
+constexpr float kBarrageRingMaxRadius = 6.35f;
 Vector3 DirectionTo(const Vector3& from, const Vector3& to) {
     const float x = to.x - from.x;
     const float z = to.z - from.z;
@@ -101,6 +106,10 @@ void BattleBoss::Reset(const Vector3& position) {
     mode_ = BossMode::Entrance;
     needlePose_ = BossNeedlePose::ChargeForm;
     modeTime_ = 0.0f;
+    specialReleaseModeTime_ = -1.0f;
+    barrageRingRadius_ = 0.0f;
+    barrageFollowup_ = false;
+    barrageRingExitTime_ = -1.0f;
     barragePhase_ = BarragePhase::TurningUp;
     barragePhaseTime_ = 0.0f;
     barragePitch_ = 0.0f;
@@ -168,8 +177,6 @@ void BattleBoss::Reset(const Vector3& position) {
     needleDashDirectionLocked_ = false;
     needleDashRemaining_ = 0.0f;
     needleVisualInitialized_ = false;
-    needleEntryYaw_ = 0.0f;
-    needleTargetYaw_ = 0.0f;
     needleEntryCones_.fill({});
     needleVisualDirection_ = {};
     needleVisualTarget_ = {};
@@ -223,6 +230,7 @@ void BattleBoss::Reset(const Vector3& position) {
     beganChargeThisStep_ = false;
     chargeDashingThisStep_ = false;
     beganStrikeThisStep_ = false;
+    beganNeedleDashThisStep_ = false;
     lastPlayerPosition_ = position;
     defeatVelocity_ = {};
     defeatRotation_ = {};
@@ -245,6 +253,19 @@ BossVisualPose BattleBoss::GetVisualPose() const {
     BossVisualPose pose = CalculateTargetVisualPose();
     pose.cones = visualCones_;
     pose.coreRotation = visualCoreRotation_;
+    if (mode_ == BossMode::NeedleCombo && needleImpactAttackId_ == 0) {
+        for (std::size_t index = 0; index < pose.needleCharge.size(); ++index) {
+            const int strike = static_cast<int>(index) + 1;
+            if (!needleDashComplete_) {
+                pose.needleCharge[index] = NeedlePullbackProgress(index);
+            } else if (attackCount_ < strike) {
+                pose.needleCharge[index] = 1.0f;
+            } else if (attackCount_ == strike && activeAttackId_ != 0) {
+                pose.needleCharge[index] = 1.0f - std::clamp(
+                    strikeTime_ / config_.needleStrikeDuration, 0.0f, 1.0f);
+            }
+        }
+    }
     return pose;
 }
 
@@ -271,6 +292,8 @@ BossVisualPose BattleBoss::GetInterpolatedVisualPose(float alpha) const {
     for (std::size_t index = 0; index < result.cones.size(); ++index) {
         result.cones[index] = blendPart(previousVisualPose_.cones[index],
             current.cones[index]);
+        result.needleCharge[index] = std::lerp(previousVisualPose_.needleCharge[index],
+            current.needleCharge[index], amount);
     }
     for (std::size_t index = 0; index < result.spikes.size(); ++index) {
         result.spikes[index] = blendPart(previousVisualPose_.spikes[index],
@@ -417,6 +440,44 @@ BossVisualPose BattleBoss::CalculateTargetVisualPose() const {
     return pose;
 }
 
+float BattleBoss::NeedleWindupDuration() const {
+    return config_.needleWindupDuration * static_cast<float>(needleVisualCurrent_.size());
+}
+
+float BattleBoss::NeedlePullbackProgress(std::size_t index) const {
+    return std::clamp(modeTime_ / config_.needleWindupDuration -
+        static_cast<float>(index), 0.0f, 1.0f);
+}
+
+std::optional<float> BattleBoss::GetSpecialReleaseElapsed() const {
+    if (specialReleaseModeTime_ < 0.0f ||
+        (mode_ != BossMode::FullBarrage && mode_ != BossMode::NeedleCombo))
+        return std::nullopt;
+    return modeTime_ - specialReleaseModeTime_;
+}
+
+std::optional<BossBarrageRing> BattleBoss::GetBarrageRing() const {
+    constexpr float heldOpacity = 0.40f;
+    constexpr float exitDuration = 0.35f;
+    if (mode_ == BossMode::FullBarrage) {
+        const auto elapsed = GetSpecialReleaseElapsed();
+        if (!elapsed) return std::nullopt;
+        const float progress = std::clamp(*elapsed / kBarrageRingOpenDuration,
+            0.0f, 1.0f);
+        return BossBarrageRing{barrageRingRadius_,
+            std::lerp(0.96f, heldOpacity, progress)};
+    }
+    if (!barrageFollowup_ || (mode_ != BossMode::Charge && mode_ != BossMode::Cruise))
+        return std::nullopt;
+    if (barrageRingExitTime_ < 0.0f)
+        return BossBarrageRing{barrageRingRadius_, heldOpacity};
+    if (barrageRingExitTime_ >= exitDuration) return std::nullopt;
+    const float progress = barrageRingExitTime_ / exitDuration;
+    return BossBarrageRing{barrageRingRadius_ +
+        (mode_ == BossMode::Charge ? 4.0f * progress : 0.0f),
+        heldOpacity * (1.0f - progress)};
+}
+
 void BattleBoss::UpdateVisualPose(float seconds) {
     if (mode_ == BossMode::NeedleCombo &&
         needleImpactAttackId_ != 0 &&
@@ -427,11 +488,9 @@ void BattleBoss::UpdateVisualPose(float seconds) {
     const float speed = mode_ == BossMode::Cruise
         ? config_.cruisePoseBlendSpeed : config_.poseBlendSpeed;
     const float amount = std::clamp(seconds * speed, 0.0f, 1.0f);
-    const float needleWindup = mode_ == BossMode::NeedleCombo &&
+    const bool needleWindup = mode_ == BossMode::NeedleCombo &&
         needleVisualInitialized_ && !needleDashComplete_ &&
-        modeTime_ < config_.needleWindupDuration
-        ? std::clamp(modeTime_ / config_.needleWindupDuration, 0.0f, 1.0f)
-        : -1.0f;
+        modeTime_ < NeedleWindupDuration();
     const float barrageEntry = mode_ == BossMode::FullBarrage &&
         barragePhase_ == BarragePhase::TurningUp
         ? std::clamp(barragePhaseTime_ /
@@ -445,14 +504,14 @@ void BattleBoss::UpdateVisualPose(float seconds) {
     for (std::size_t index = 0; index < visualCones_.size(); ++index) {
         BossPartPose& current = visualCones_[index];
         const BossPartPose& destination = target.cones[index];
-        if (needleWindup >= 0.0f) {
+        if (needleWindup) {
             // Blend to the full pullback once; destination already tracks the
             // windup and would otherwise apply its progress twice.
             BossPartPose pulledBack = destination;
             pulledBack.rootTranslation = needleVisualLocalStart_[index];
             pulledBack.rootTranslation.z += config_.needlePullbackDistance;
             current = BlendPartPose(needleEntryCones_[index], pulledBack,
-                needleWindup);
+                NeedlePullbackProgress(index));
         } else if (barrageEntry >= 0.0f) {
             current = BlendPartPose(barrageEntryCones_[index], destination,
                 barrageEntry);
@@ -502,10 +561,7 @@ void BattleBoss::UpdateVisualPose(float seconds) {
     }
 }
 
-void BattleBoss::InitializeNeedleVisual(const Vector3& playerPosition) {
-    needleVisualDirection_ = DirectionTo(position_, playerPosition);
-    needleTargetYaw_ = std::atan2(needleVisualDirection_.x,
-        needleVisualDirection_.z) + std::numbers::pi_v<float>;
+void BattleBoss::InitializeNeedleVisual() {
     const BossVisualPose basePose = CalculateTargetVisualPose();
     for (std::size_t index = 0; index < needleVisualLocalStart_.size(); ++index) {
         needleVisualLocalStart_[index] = basePose.cones[index].translation;
@@ -577,6 +633,14 @@ void BattleBoss::BeginBehavior(BossMode mode) {
         return;
     }
     const BossVisualPose entryPose = GetVisualPose();
+    barrageFollowup_ = mode_ == BossMode::FullBarrage &&
+        barragePhase_ == BarragePhase::ChargeTransition &&
+        (mode == BossMode::Charge || mode == BossMode::Cruise);
+    barrageRingExitTime_ = barrageFollowup_ && mode == BossMode::Cruise
+        ? 0.0f : -1.0f;
+    if (!barrageFollowup_)
+        barrageRingRadius_ = 0.0f;
+    specialReleaseModeTime_ = -1.0f;
     const bool leavingNeedleCombo = mode_ == BossMode::NeedleCombo &&
         mode != BossMode::NeedleCombo;
     const bool completedNeedleCombo = leavingNeedleCombo &&
@@ -679,8 +743,6 @@ void BattleBoss::BeginBehavior(BossMode mode) {
         usedBoxerEntryDash_ = false;
         boxerCombatStarted_ = false;
     } else if (mode == BossMode::NeedleCombo) {
-        needleEntryYaw_ = entryPose.rootRotation.y;
-        needleTargetYaw_ = needleEntryYaw_;
         needleEntryCones_ = entryPose.cones;
         needleDashComplete_ = false;
         needleDashDirectionLocked_ = false;
@@ -1145,10 +1207,12 @@ void BattleBoss::UpdateFullBarrage(float seconds,
         break;
     }
     case BarragePhase::Firing: {
+        TurnChargeAim(seconds, DirectionTo(position_, playerPosition));
         barrageShotTimer_ -= seconds;
         if (attackCount_ < 10 && barrageShotTimer_ <= 0.0f) {
             const bool spike = attackCount_ % 2 == 0;
             if (BeginCrystalLaunch(spike) || BeginCrystalLaunch(!spike)) {
+                if (attackCount_ == 0) specialReleaseModeTime_ = modeTime_;
                 ++attackCount_;
                 barrageShotTimer_ = config_.barrageShotInterval;
             }
@@ -1163,10 +1227,19 @@ void BattleBoss::UpdateFullBarrage(float seconds,
             barrageExitCoreRotation_ = visualCoreRotation_;
             needlePose_ = BossNeedlePose::ChargeForm;
             advance(BarragePhase::ChargeTransition);
+        } else if (const auto elapsed = GetSpecialReleaseElapsed()) {
+            const float opening = std::clamp(*elapsed / kBarrageRingOpenDuration,
+                0.0f, 1.0f);
+            const float volleyTime = std::max(0.0f,
+                *elapsed - kBarrageRingOpenDuration);
+            barrageRingRadius_ = std::min(kBarrageRingMaxRadius,
+                std::lerp(kBarrageRingInitialRadius, kBarrageRingOpenRadius, opening) +
+                    volleyTime * kBarrageRingGrowthPerSecond);
         }
         break;
     }
     case BarragePhase::ChargeTransition:
+        TurnChargeAim(seconds, DirectionTo(position_, playerPosition));
         if (barragePhaseTime_ >=
             config_.barrageChargeTransitionDuration) {
             const BossVisualPose chargePose = CalculateTargetVisualPose();
@@ -1183,6 +1256,15 @@ void BattleBoss::UpdateFullBarrage(float seconds,
         }
         break;
     }
+}
+
+void BattleBoss::TurnChargeAim(float seconds, const Vector3& towardPlayer) {
+    const float targetYaw = std::atan2(towardPlayer.x,
+        towardPlayer.z) + std::numbers::pi_v<float>;
+    const float difference = std::remainder(targetYaw - visualYaw_,
+        2.0f * std::numbers::pi_v<float>);
+    const float maximumTurn = config_.chargeAimTurnSpeed * seconds;
+    visualYaw_ += std::clamp(difference, -maximumTurn, maximumTurn);
 }
 
 bool BattleBoss::UpdateRocketDodge(float seconds,
@@ -1441,6 +1523,7 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
     beganChargeThisStep_ = false;
     chargeDashingThisStep_ = false;
     beganStrikeThisStep_ = false;
+    beganNeedleDashThisStep_ = false;
     emittedDefeatSmallExplosionThisStep_ = false;
     if (!std::isfinite(seconds) || seconds < 0.0f ||
         mode_ == BossMode::Defeated) {
@@ -1453,6 +1536,8 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
     }
     wasPlayerPunchCharged_ = threat.isPunchCharged;
     previousVisualPose_ = GetVisualPose();
+    if (barrageRingExitTime_ >= 0.0f)
+        barrageRingExitTime_ += seconds;
     coreHitFlashRemaining_ = std::max(0.0f,
         coreHitFlashRemaining_ - seconds);
     previousPosition_ = position_;
@@ -1633,26 +1718,29 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
         chargePhaseTime_ += seconds;
         if (chargePhase_ == ChargePhase::Preparing) {
             const Vector3 towardPlayer = DirectionTo(position_, playerPosition);
-            const float targetYaw = std::atan2(towardPlayer.x,
-                towardPlayer.z) + std::numbers::pi_v<float>;
-            const float difference = std::remainder(targetYaw - visualYaw_,
-                2.0f * std::numbers::pi_v<float>);
-            visualYaw_ += std::clamp(difference,
-                -config_.chargeAimTurnSpeed * seconds,
-                config_.chargeAimTurnSpeed * seconds);
+            TurnChargeAim(seconds, towardPlayer);
+            const bool firstBarrageDash = barrageFollowup_ && chargeSequenceCount_ == 0;
+            // The Boss mesh faces local -Z, and the first followup dash
+            // commits to the direction shown during the windup.
+            const Vector3 chargeAim = firstBarrageDash
+                ? Vector3{-std::sin(visualYaw_), 0.0f, -std::cos(visualYaw_)}
+                : towardPlayer;
             if (chargePhaseTime_ > config_.chargeTurnDuration &&
                 chargePhaseTime_ <= config_.chargeTurnDuration +
                     config_.chargePullbackDuration) {
                 const float pullbackSpeed = config_.chargePullbackDistance /
                     config_.chargePullbackDuration;
-                position_.x -= towardPlayer.x * pullbackSpeed * seconds;
-                position_.z -= towardPlayer.z * pullbackSpeed * seconds;
+                position_.x -= chargeAim.x * pullbackSpeed * seconds;
+                position_.z -= chargeAim.z * pullbackSpeed * seconds;
             }
             if (chargePhaseTime_ >= config_.chargePrepareDuration) {
-                chargeDirection_ = DirectionTo(position_, playerPosition);
+                chargeDirection_ = firstBarrageDash ? chargeAim
+                    : DirectionTo(position_, playerPosition);
                 chargePhase_ = ChargePhase::Charging;
                 chargePhaseTime_ = 0.0f;
                 beganChargeThisStep_ = true;
+                if (barrageFollowup_ && barrageRingExitTime_ < 0.0f)
+                    barrageRingExitTime_ = 0.0f;
                 chargeTipHit_ = false;
                 chargeBodyContact_ = false;
                 chargeTipAttackId_ = nextAttackId_++;
@@ -1964,7 +2052,7 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
     }
     case BossMode::NeedleCombo: {
         if (!needleVisualInitialized_) {
-            InitializeNeedleVisual(playerPosition);
+            InitializeNeedleVisual();
         }
         if (needleImpactAttackId_ != 0 &&
             needlePose_ == BossNeedlePose::NeedleStrike) {
@@ -1984,25 +2072,25 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
             break;
         }
         if (!needleDashComplete_) {
-            if (modeTime_ < config_.needleWindupDuration) {
+            if (modeTime_ < NeedleWindupDuration()) {
                 strikePrevious_ = position_;
-                const float progress = std::clamp(modeTime_ /
-                    config_.needleWindupDuration, 0.0f, 1.0f);
-                visualYaw_ = BlendAngle(needleEntryYaw_,
-                    needleTargetYaw_, progress);
+                const Vector3 towardPlayer{playerPosition.x - position_.x,
+                    0.0f, playerPosition.z - position_.z};
+                if (std::hypot(towardPlayer.x, towardPlayer.z) > 0.00001f) {
+                    TurnChargeAim(seconds, towardPlayer);
+                }
                 UpdateNeedleVisualAnchors();
                 for (std::size_t index = 0;
                         index < needleVisualCurrent_.size(); ++index) {
                     needleVisualCurrent_[index] = BlendPosition(
                         needleVisualStart_[index],
-                        needleVisualPullback_[index], progress);
+                        needleVisualPullback_[index], NeedlePullbackProgress(index));
                 }
                 break;
             }
-            if (modeTime_ - seconds < config_.needleWindupDuration) {
-                visualYaw_ = needleTargetYaw_;
-                UpdateNeedleVisualAnchors();
-                needleVisualCurrent_ = needleVisualPullback_;
+            const bool startingDash = specialReleaseModeTime_ < 0.0f;
+            if (startingDash) {
+                specialReleaseModeTime_ = modeTime_;
             }
             strikePrevious_ = position_;
             float movementBudget = config_.needleDashSpeed * seconds;
@@ -2036,6 +2124,8 @@ std::vector<BossAttackEvent> BattleBoss::Update(float seconds,
                 position_.z += needleVisualDirection_.z * dashStep;
                 needleDashRemaining_ -= dashStep;
             }
+            beganNeedleDashThisStep_ = startingDash &&
+                (position_.x != strikePrevious_.x || position_.z != strikePrevious_.z);
             UpdateNeedleVisualAnchors();
             needleVisualCurrent_ = needleVisualPullback_;
             if (!needleDashDirectionLocked_ ||

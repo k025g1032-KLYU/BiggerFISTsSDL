@@ -67,7 +67,8 @@ bool CombatFeedback::Initialize(const std::filesystem::path& soundDirectory,
         !LoadClip(soundDirectory / config_.bossRiserWav,
             bossRiser_, error) ||
         !LoadClip(soundDirectory / config_.battleExplosionWav,
-            battleExplosion_, error)) {
+            battleExplosion_, error) ||
+        !LoadClip(soundDirectory / "Tutorial" / "radio_beep.wav", radioBeep_, error)) {
         Shutdown();
         return false;
     }
@@ -88,7 +89,7 @@ bool CombatFeedback::Initialize(const std::filesystem::path& soundDirectory,
             !CreateVoices(bossChangeMode_, 2) ||
             !CreateVoices(bossSharpHit_, 2) ||
             !CreateVoices(bossRiser_, 2) ||
-            !CreateVoices(battleExplosion_, 2)) {
+            !CreateVoices(battleExplosion_, 2) || !CreateVoices(radioBeep_, 1)) {
             SDL_Log("Audio playback unavailable: %s", SDL_GetError());
             for (SDL_AudioStream* stream : impact_.voices) {
                 SDL_DestroyAudioStream(stream);
@@ -109,7 +110,7 @@ bool CombatFeedback::Initialize(const std::filesystem::path& soundDirectory,
                 SDL_DestroyAudioStream(stream);
             }
             for (Clip* clip : {&bossChangeMode_, &bossSharpHit_,
-                    &bossRiser_, &battleExplosion_}) {
+                    &bossRiser_, &battleExplosion_, &radioBeep_}) {
                 for (SDL_AudioStream* stream : clip->voices) {
                     SDL_DestroyAudioStream(stream);
                 }
@@ -348,7 +349,7 @@ void CombatFeedback::SetRocketLaunchGain(float gain) {
 void CombatFeedback::StopBattleAudio() {
     for (Clip* clip : {&impact_, &rocketLaunch_, &punchSwing_,
             &rocketReconnect_, &chargeHit_, &dodge_, &bossChangeMode_,
-            &bossSharpHit_, &bossRiser_, &battleExplosion_}) {
+            &bossSharpHit_, &bossRiser_, &battleExplosion_, &radioBeep_}) {
         for (SDL_AudioStream* voice : clip->voices)
             SDL_ClearAudioStream(voice);
         std::fill(clip->busyUntil.begin(), clip->busyUntil.end(), 0);
@@ -382,7 +383,7 @@ size_t CombatFeedback::GetAllocatedBattleVoiceCount() const {
     size_t count = 0;
     for (const Clip* clip : {&impact_, &rocketLaunch_, &punchSwing_,
             &rocketReconnect_, &chargeHit_, &dodge_, &bossChangeMode_,
-            &bossSharpHit_, &bossRiser_, &battleExplosion_})
+            &bossSharpHit_, &bossRiser_, &battleExplosion_, &radioBeep_})
         count += clip->voices.size();
     for (const auto& [name, clip] : cues_)
         count += clip.voices.size();
@@ -393,7 +394,7 @@ size_t CombatFeedback::GetQueuedBattleVoiceCount() const {
     size_t count = 0;
     for (const Clip* clip : {&impact_, &rocketLaunch_, &punchSwing_,
             &rocketReconnect_, &chargeHit_, &dodge_, &bossChangeMode_,
-            &bossSharpHit_, &bossRiser_, &battleExplosion_}) {
+            &bossSharpHit_, &bossRiser_, &battleExplosion_, &radioBeep_}) {
         for (SDL_AudioStream* voice : clip->voices)
             count += SDL_GetAudioStreamQueued(voice) > 0 ? 1 : 0;
     }
@@ -476,13 +477,21 @@ void CombatFeedback::PlayBattleEvent(BattleFeedbackEvent event) {
         break;
     case BattleFeedbackEvent::BossNeedleStarted:
         PlayCue("bossNeedle");
+        PlayCue("bossNeedleWarning");
         break;
     case BattleFeedbackEvent::BossBarrageStarted:
         PlayCue("bossBarrage");
         PlayClip(rocketLaunch_, config_.rocketLaunchGain);
         break;
+    case BattleFeedbackEvent::BossBarrageReleased:
+        PlayCue("bossBarrageWarning");
+        break;
     case BattleFeedbackEvent::BossChargeLaunched:
+    case BattleFeedbackEvent::BossNeedleDashLaunched:
         PlayClip(rocketLaunch_, config_.rocketLaunchGain);
+        break;
+    case BattleFeedbackEvent::BossTransmissionOpened:
+        PlayTutorialRadioBeep();
         break;
     case BattleFeedbackEvent::ProjectileExploded:
         PlayCue("projectileExplosion");
@@ -508,7 +517,7 @@ bool CombatFeedback::InitializeFullGameAudio(
             return false;
         }
     }
-    for (const char* name : {"radio_beep.wav", "connect_start.wav",
+    for (const char* name : {"connect_start.wav",
             "base.wav", "shield.wav", "visual_link.wav",
             "mobility.wav", "punch.wav", "rocket_punch.wav",
             "defense.wav", "dodge.wav", "free_practice.wav",
@@ -560,24 +569,23 @@ void CombatFeedback::PlayTutorialVoice(const std::string& name) {
 }
 
 void CombatFeedback::PlayTutorialRadioBeep() {
-    const auto found = tutorialVoices_.find("radio_beep.wav");
-    if (found != tutorialVoices_.end())
-        PlayClip(found->second, config_.tutorialRadioBeepGain);
+    PlayClip(radioBeep_, config_.tutorialRadioBeepGain);
 }
 
 void CombatFeedback::StopTutorialRadioBeep() {
-    const auto found = tutorialVoices_.find("radio_beep.wav");
-    if (found == tutorialVoices_.end()) return;
-    for (SDL_AudioStream* stream : found->second.voices)
+    for (SDL_AudioStream* stream : radioBeep_.voices)
         SDL_ClearAudioStream(stream);
-    std::fill(found->second.busyUntil.begin(), found->second.busyUntil.end(), 0);
+    std::fill(radioBeep_.busyUntil.begin(), radioBeep_.busyUntil.end(), 0);
 }
 
 bool CombatFeedback::IsTutorialRadioBeepPlaying() const {
-    const auto found = tutorialVoices_.find("radio_beep.wav");
-    return found != tutorialVoices_.end() && !found->second.voices.empty() &&
-        (SDL_GetAudioStreamQueued(found->second.voices.front()) > 0 ||
-            SDL_GetTicksNS() < found->second.busyUntil.front());
+    const Uint64 now = SDL_GetTicksNS();
+    for (std::size_t voice = 0; voice < radioBeep_.voices.size(); ++voice) {
+        if (SDL_GetAudioStreamQueued(radioBeep_.voices[voice]) > 0 ||
+            now < radioBeep_.busyUntil[voice])
+            return true;
+    }
+    return false;
 }
 
 void CombatFeedback::StopTutorialVoice() {
@@ -685,7 +693,7 @@ void CombatFeedback::Shutdown() {
         SDL_DestroyAudioStream(stream);
     }
     for (Clip* clip : {&bossChangeMode_, &bossSharpHit_,
-            &bossRiser_, &battleExplosion_}) {
+            &bossRiser_, &battleExplosion_, &radioBeep_}) {
         for (SDL_AudioStream* stream : clip->voices) {
             SDL_DestroyAudioStream(stream);
         }

@@ -17,6 +17,22 @@ void Wait(TutorialSession& tutorial, TutorialObservation& observation,
 
 int main() {
     bool success = true;
+    TutorialObservation earlyLinkPlayer{};
+    earlyLinkPlayer.cameraDriving = false;
+    TutorialSession earlyLink;
+    earlyLink.Start(earlyLinkPlayer);
+    earlyLinkPlayer.cameraYaw = 1.6f;
+    earlyLink.Update(1.0f / 60.0f, {}, earlyLinkPlayer);
+    GameInput earlyConnect{};
+    earlyConnect.switchView.pressed = true;
+    const GameInput appliedConnect = earlyLink.FilterInput(earlyConnect);
+    earlyLinkPlayer.cameraDriving = true;
+    earlyLink.Update(1.0f / 60.0f, appliedConnect, earlyLinkPlayer);
+    Wait(earlyLink, earlyLinkPlayer);
+    success &= Check(earlyLink.IsCockpitConnected() &&
+        earlyLink.GetStep() == TutorialStep::Mobility,
+        "An early accepted Visual Link input is remembered until the step can pass");
+
     TutorialObservation player{};
     TutorialSession tutorial;
     tutorial.Start(player);
@@ -69,6 +85,29 @@ int main() {
     Wait(tutorial, player);
     player.cameraYaw = 2.2f;
     player.playerPosition.z = 5.1f;
+    tutorial.Update(1.0f / 60.0f, {}, player);
+    success &= Check(tutorial.GetLookAngle() == 0.0f &&
+        tutorial.GetMoveDistance() == 0.0f && !tutorial.IsConfirming(),
+        "Mobility does not count detached look or movement");
+    player.cameraDriving = true;
+    player.cameraYaw = 0.0f;
+    tutorial.Update(1.0f / 60.0f, {}, player);
+    success &= Check(tutorial.GetLookAngle() == 0.0f,
+        "Mobility excludes the tick that reconnects the view");
+    player.cameraYaw = 0.3f;
+    player.playerPosition.z += 3.0f;
+    tutorial.Update(1.0f / 60.0f, {}, player);
+    player.cameraDriving = false;
+    player.cameraYaw = 2.0f;
+    player.playerPosition.z += 4.0f;
+    tutorial.Update(1.0f / 60.0f, {}, player);
+    success &= Check(tutorial.GetMoveDistance() < 5.0f && !tutorial.IsConfirming(),
+        "Detaching pauses Mobility without losing prior progress");
+    player.cameraDriving = true;
+    player.cameraYaw = 0.3f;
+    tutorial.Update(1.0f / 60.0f, {}, player);
+    player.cameraYaw = 0.6f;
+    player.playerPosition.z += 2.1f;
     tutorial.Update(1.0f / 60.0f, {}, player);
     Wait(tutorial, player);
     success &= Check(tutorial.GetStep() == TutorialStep::Punch,
@@ -143,20 +182,29 @@ int main() {
     player.shieldAbsorbed = true;
     tutorial.Update(1.0f / 60.0f, {}, player);
     player.shieldAbsorbed = false;
-    Wait(tutorial, player);
+    for (int step = 0; step < 80 && tutorial.GetStep() != TutorialStep::Dodge; ++step)
+        tutorial.Update(1.0f / 60.0f, {}, player);
     success &= Check(tutorial.GetStep() == TutorialStep::Dodge,
         "shield hit advances to Dodge");
     voiceCue = tutorial.ConsumeVoiceCue();
     success &= Check(voiceCue.path != nullptr &&
         std::string_view(voiceCue.path) == "dodge.wav",
         "Dodge uses its own voice clip");
+    TutorialSession unavailableDodge = tutorial;
+    unavailableDodge.Update(1.0f / 60.0f, fullInput, player);
+    Wait(unavailableDodge, player);
+    success &= Check(unavailableDodge.GetStep() == TutorialStep::Dodge &&
+        !unavailableDodge.IsConfirming(),
+        "A dodge press that did not activate cannot complete the tutorial");
     player.dodgeStarted = true;
     tutorial.Update(1.0f / 60.0f, {}, player);
     player.dodgeStarted = false;
+    success &= Check(!tutorial.IsConfirming(),
+        "An early successful dodge is recorded during the stage delay");
     Wait(tutorial, player);
     success &= Check(tutorial.IsComplete() &&
         tutorial.FilterInput(fullInput).moveX == 1.0f,
-        "Dodge enters unrestricted free practice");
+        "A dodge on the first tick enters unrestricted practice without another press");
     success &= Check(std::string_view(TutorialSession::StageVoicePath(
             TutorialStep::Complete)) == "free_practice.wav",
         "free practice uses its own voice clip");

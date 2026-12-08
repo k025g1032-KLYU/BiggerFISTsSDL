@@ -12,8 +12,7 @@ public:
 
     void Reset(const Vector3& position);
     void Update(double deltaSeconds, float moveRight, float moveForward, float cameraYaw);
-    void BeginTutorialDefenseFacing();
-    void UpdateTutorialDefenseFacing(float progress);
+    void HoldTutorialDefensePosition();
     void ApplyUnitCollisionPosition(const Vector3& position);
     void StartChargeImpact(const Vector3& direction, bool wasShielded);
     void StartBurstImpact(const Vector3& direction);
@@ -56,7 +55,6 @@ private:
     Vector3 velocity_{};
     float bodyYaw_ = 0.0f;
     float previousBodyYaw_ = 0.0f;
-    float defenseStartBodyYaw_ = 0.0f;
     PlayerImpactState impactState_ = PlayerImpactState::None;
     Vector3 impactDirection_{0.0f, 0.0f, 1.0f};
     float impactTimer_ = 0.0f;

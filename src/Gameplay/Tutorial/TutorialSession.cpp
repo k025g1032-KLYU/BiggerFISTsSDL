@@ -35,6 +35,7 @@ void TutorialSession::Start(const TutorialObservation& player,
     previousYaw_ = player.cameraYaw;
     previousPitch_ = player.cameraPitch;
     previousPosition_ = player.playerPosition;
+    wasCameraDriving_ = player.cameraDriving;
     gate_ = 0.5f;
     reminderRemaining_ = 12.0f;
     cue_ = playInitialPersonnel
@@ -106,6 +107,7 @@ void TutorialSession::Advance() {
     confirmationPending_ = false;
     lookAngle_ = moveDistance_ = 0.0f;
     leftHit_ = rightHit_ = false;
+    dodgePerformed_ = false;
     defenseInstructionTicksRemaining_ = step_ == TutorialStep::Defense
         ? kRadioBeepTicks + StageVoiceDurationTicks(step_) : 0;
     defenseInstructionComplete_ = false;
@@ -122,13 +124,22 @@ void TutorialSession::Update(float seconds, const GameInput& input,
     const float yaw = player.cameraYaw;
     const float pitch = player.cameraPitch;
     const Vector3 position = player.playerPosition;
-    lookAngle_ += std::abs(std::remainder(yaw - previousYaw_, 6.2831853f)) +
-        std::abs(pitch - previousPitch_);
-    moveDistance_ += std::hypot(position.x - previousPosition_.x,
-        position.z - previousPosition_.z);
+    if (step_ != TutorialStep::Mobility ||
+        (wasCameraDriving_ && player.cameraDriving)) {
+        lookAngle_ += std::abs(std::remainder(yaw - previousYaw_, 6.2831853f)) +
+            std::abs(pitch - previousPitch_);
+        moveDistance_ += std::hypot(position.x - previousPosition_.x,
+            position.z - previousPosition_.z);
+    }
     previousYaw_ = yaw;
     previousPitch_ = pitch;
     previousPosition_ = position;
+    wasCameraDriving_ = player.cameraDriving;
+    if (step_ == TutorialStep::VisualLink && lookAngle_ >= 1.5707963f &&
+        input.switchView.pressed)
+        cockpitAlignmentPending_ = true;
+    if (step_ == TutorialStep::Dodge)
+        dodgePerformed_ |= player.dodgeStarted;
     if (step_ == TutorialStep::Defense && !defenseInstructionComplete_) {
         defenseInstructionTicksRemaining_ =
             std::max(0, defenseInstructionTicksRemaining_ - 1);
@@ -150,15 +161,14 @@ void TutorialSession::Update(float seconds, const GameInput& input,
     }
     switch (step_) {
     case TutorialStep::VisualLink:
-        if (lookAngle_ >= 1.5707963f && input.switchView.pressed)
-            cockpitAlignmentPending_ = true;
         if (cockpitAlignmentPending_ && player.cameraDriving) {
             cockpitConnected_ = true;
             CompleteStep();
         }
         break;
     case TutorialStep::Mobility:
-        if (moveDistance_ >= 5.0f && lookAngle_ >= 0.5235988f) CompleteStep();
+        if (player.cameraDriving && moveDistance_ >= 5.0f &&
+            lookAngle_ >= 0.5235988f) CompleteStep();
         break;
     case TutorialStep::Punch:
     case TutorialStep::RocketPunch:
@@ -173,7 +183,7 @@ void TutorialSession::Update(float seconds, const GameInput& input,
         if (player.shieldAbsorbed) CompleteStep();
         break;
     case TutorialStep::Dodge:
-        if (player.dodgeStarted) CompleteStep();
+        if (dodgePerformed_) CompleteStep();
         break;
     case TutorialStep::Complete: break;
     }

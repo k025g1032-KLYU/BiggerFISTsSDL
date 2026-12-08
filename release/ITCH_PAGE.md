@@ -13,7 +13,7 @@ independently, charge ordinary punches, and launch Rocket Punches that fly
 through multiple targets and return. Dodge incoming attacks and discover the
 combined attack during the Boss fight.
 
-This is a **public beta**. It includes a voiced Tutorial with English
+This is **public beta.4**. It includes a voiced Tutorial with English
 subtitles, a practice area, Day1, Day2, a Boss battle, and an ending. Feedback
 on difficulty, clarity, performance, and bugs is welcome in the page comments.
 The story and ending images currently contain Japanese text; gameplay UI and
@@ -68,6 +68,13 @@ not prevent play.
 - Some visual effects and model animations are still being refined.
 - Story and ending text in the image panels has no English translation yet.
 - Physical gamepad compatibility and rumble need broader device testing.
+
+### What's new in beta.4
+
+- In the Defense tutorial, training missiles arrive from an open side of the
+  arena when you stand too close to a wall.
+- Bombus can turn toward you while charging ShatterSting and while firing
+  Swarmfall. Watch for the needles, the expanding ring, and the radio messages.
 
 ### Credits and disclosure
 

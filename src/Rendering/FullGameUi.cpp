@@ -633,6 +633,50 @@ void DrawCombatData(UiDrawList& list, const CombatSession* battle,
         player.IsSystemOffline() ? "OFFLINE" : "ONLINE");
     list.Text(line, 16, 528);
 }
+
+void DrawCommunicationHeader(UiDrawList& list, std::string_view title,
+    double elapsedSeconds, float alpha, bool hostile) {
+    list.SetPlacement(UiPlacement::RightEdge);
+    const float height = hostile ? 68.0f : 124.0f;
+    list.Rectangle(940, 54, 320, height,
+        hostile ? UiColor{0.12f, 0.022f, 0.045f, 0.88f * alpha}
+                : UiColor{0.015f, 0.035f, 0.06f, 0.88f * alpha});
+    list.Rectangle(940, 54, 3, height,
+        hostile ? UiColor{0.85f, 0.19f, 0.31f, 0.85f * alpha}
+                : UiColor{0.32f, 0.86f, 0.94f, 0.85f * alpha});
+    list.Text(title, 954, 64, 1.0f,
+        hostile ? UiColor{1.0f, 0.90f, 0.92f, alpha}
+                : UiColor{0.68f, 0.96f, 1.0f, alpha});
+    if (!hostile)
+        list.Text("CONNECTED", 1140, 65, 0.8f, {0.42f, 0.82f, 0.90f, alpha});
+    const int signalTick = static_cast<int>(elapsedSeconds * 12.0);
+    for (int index = 0; index < 4; ++index) {
+        const int phase = (signalTick + index) % 3;
+        list.Rectangle(1218 + index * 8.0f, 78 - phase * 3.0f,
+            4, 5 + phase * 3.0f,
+            hostile ? UiColor{0.9f, 0.25f, 0.4f, 0.70f * alpha}
+                    : UiColor{0.38f, 0.94f, 0.88f, 0.70f * alpha});
+    }
+    list.Rectangle(954, 86, 290, 1,
+        hostile ? UiColor{0.92f, 0.47f, 0.56f, 0.30f * alpha}
+                : UiColor{0.54f, 0.80f, 0.86f, 0.30f * alpha});
+}
+}
+
+void DrawBossAttackTransmission(UiDrawList& list, const CombatSession& battle) {
+    if ((!battle.IsPractice() && battle.GetPhase() != BattlePhase::Playing) ||
+        battle.GetPlayerGame().IsSystemOffline()) return;
+    const auto& transmission = battle.GetBossAttackTransmission();
+    if (!transmission) return;
+    const double elapsed = transmission->elapsedSeconds;
+    const float alpha = static_cast<float>(std::clamp(
+        (BossAttackTransmission::kDurationSeconds - elapsed) /
+            BossAttackTransmission::kFadeSeconds, 0.0, 1.0));
+    DrawCommunicationHeader(list, "UNKNOWN", elapsed, alpha, true);
+    list.Text(transmission->attack == BossMode::FullBarrage
+            ? "Swarmfall" : "ShatterSting",
+        954, 95, 1.0f, {1.0f, 0.90f, 0.92f, alpha});
+    list.SetPlacement(UiPlacement::Safe);
 }
 
 void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutorial,
@@ -766,8 +810,13 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
                         std::clamp(tutorial->GetLookAngle() / 0.5235988f,
                             0.0f, 1.0f) * 100.0f)));
                 list.Text(line, 360, 168);
-                list.Text("LEFT STICK / WASD: MOVE   RIGHT STICK / MOUSE: LOOK",
-                    360, 190);
+                const CameraControlMode cameraMode = player.GetCamera().GetControlMode();
+                const char* instruction = cameraMode == CameraControlMode::Driving
+                    ? "LEFT STICK / WASD: MOVE   RIGHT STICK / MOUSE: LOOK"
+                    : cameraMode == CameraControlMode::Observation
+                    ? "V / R3: CONNECT COCKPIT VIEW"
+                    : "CONNECTING COCKPIT VIEW...";
+                list.Text(instruction, 360, 190);
             } else if (tutorial->GetStep() == TutorialStep::Punch ||
                 tutorial->GetStep() == TutorialStep::RocketPunch) {
                 std::snprintf(line, sizeof(line), "%s   L %s   R %s",
@@ -808,23 +857,7 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
             flow.phase == FlowPhase::Tutorial && tutorialIntro &&
             tutorialIntro->IsCommunicationVisible()) {
             const float alpha = tutorialIntro->GetCommunicationOpacity();
-            list.SetPlacement(UiPlacement::RightEdge);
-            list.Rectangle(940, 54, 320, 124,
-                {0.015f, 0.035f, 0.06f, 0.88f * alpha});
-            list.Rectangle(940, 54, 3, 124,
-                {0.32f, 0.86f, 0.94f, 0.85f * alpha});
-            list.Text("ARSENAL CHIEF", 954, 64, 1.0f,
-                {0.68f, 0.96f, 1.0f, alpha});
-            list.Text("CONNECTED", 1140, 65, 0.8f,
-                {0.42f, 0.82f, 0.90f, alpha});
-            for (int index = 0; index < 4; ++index) {
-                const int phase = static_cast<int>(elapsedSeconds * 12.0) + index;
-                list.Rectangle(1218 + index * 8.0f, 78 - (phase % 3) * 3.0f,
-                    4, 5 + (phase % 3) * 3.0f,
-                    {0.38f, 0.94f, 0.88f, 0.70f * alpha});
-            }
-            list.Rectangle(954, 86, 290, 1,
-                {0.54f, 0.80f, 0.86f, 0.30f * alpha});
+            DrawCommunicationHeader(list, "ARSENAL CHIEF", elapsedSeconds, alpha, false);
             list.Text(tutorialIntro->GetSubtitleLine1(), 954, 95, 1.0f,
                 {1.0f, 1.0f, 1.0f, alpha});
             list.Text(tutorialIntro->GetSubtitleLine2(), 954, 118, 1.0f,
@@ -833,6 +866,9 @@ void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutoria
                 {1.0f, 1.0f, 1.0f, alpha});
             list.SetPlacement(UiPlacement::Safe);
         }
+        if (flow.presentation == FlowPresentation::Normal && !cockpit.IsActive() &&
+            battle)
+            DrawBossAttackTransmission(list, *battle);
         if (flow.presentation == FlowPresentation::Normal && !cockpit.IsActive() &&
             combatDataVisible) {
             DrawCombatData(list, battle, flow.phase, player, scene);

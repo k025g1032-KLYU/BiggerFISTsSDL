@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
     const char* required[] = {"missile_unit", "bomber", "charge_unit", "missile",
         "flame", "floating_bomb", "boss_core", "boss_cone_left", "boss_cone_right",
         "boss_cone_lower", "boss_crystal_spike", "boss_crystal_cube", "ultimate_fist",
-        "cockpit", "cockpit_bodyless"};
+        "cockpit", "cockpit_bodyless", "boss_charge_ring"};
     for (const char* key : required) {
         if (catalog.Find(key) == nullptr || catalog.Find(key)->meshIndex >= meshes.size()) {
             std::printf("FAIL: missing battle asset %s\n", key);

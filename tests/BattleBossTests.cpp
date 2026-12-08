@@ -921,13 +921,18 @@ int main(int argc, char** argv) {
     boss.Reset({0.0f, config.boss.hoverHeight, 34.5f});
     boss.BeginBehavior(BossMode::NeedleCombo);
     const BossVisualPose needleWindupEntry = boss.GetVisualPose();
-    for (int step = 0; step < 38; ++step) {
+    const int needlePullbackTicks = static_cast<int>(std::round(
+        config.boss.needleWindupDuration / kStep));
+    const int needleWindupTicks = 3 * needlePullbackTicks;
+    for (int step = 0; step < needleWindupTicks - 1; ++step) {
         boss.Update(kStep, player);
-        if (step == 0 || step == 18 || step == 37) {
+        if (step == 0 || step % needlePullbackTicks == needlePullbackTicks / 2 ||
+            step % needlePullbackTicks == needlePullbackTicks - 2) {
             const BossVisualPose pose = boss.GetVisualPose();
-            const float progress = std::clamp((step + 1) * kStep /
-                config.boss.needleWindupDuration, 0.0f, 1.0f);
             for (std::size_t index = 0; index < 3; ++index) {
+                const float progress = std::clamp((step + 1) * kStep /
+                    config.boss.needleWindupDuration - static_cast<float>(index),
+                    0.0f, 1.0f);
                 const Vector3 finalRoot{index == 0 ? 2.10f :
                         index == 1 ? -2.10f : 0.0f,
                     index == 2 ? -2.10f : 1.20f,
@@ -936,7 +941,9 @@ int main(int argc, char** argv) {
                     needleWindupEntry.cones[index].rootTranslation;
                 const Vector3& current =
                     pose.cones[index].rootTranslation;
-                if (std::abs(current.x -
+                if (std::abs(pose.needleCharge[index] - progress) > 0.005f ||
+                    boss.GetSpecialReleaseElapsed() ||
+                    std::abs(current.x -
                         (start.x + (finalRoot.x - start.x) * progress)) >
                         0.005f ||
                     std::abs(current.y -
@@ -951,10 +958,76 @@ int main(int argc, char** argv) {
             }
         }
     }
+    BattleBoss trackingWindup(config.boss);
+    BattleBoss stationaryWindup(config.boss);
+    const Vector3 windupPosition{0.0f, config.boss.hoverHeight, 15.0f};
+    trackingWindup.Reset(windupPosition);
+    stationaryWindup.Reset(windupPosition);
+    trackingWindup.BeginBehavior(BossMode::NeedleCombo);
+    stationaryWindup.BeginBehavior(BossMode::NeedleCombo);
+    const float maximumWindupTurn = config.boss.chargeAimTurnSpeed * kStep;
+    constexpr float fullTurn = 2.0f * std::numbers::pi_v<float>;
+    bool releasedAfterWindup = false;
+    for (int step = 0; step <= needleWindupTicks + 1; ++step) {
+        const float targetYaw = step < needlePullbackTicks ? 3.0f :
+            step < 2 * needlePullbackTicks ? -3.0f :
+            step < needleWindupTicks - 2 ? -0.6f : 0.8f;
+        const bool overlapping = step == needlePullbackTicks + 12;
+        const Vector3 movingPlayer = overlapping
+            ? Vector3{windupPosition.x, player.y, windupPosition.z}
+            : Vector3{windupPosition.x - 12.0f * std::sin(targetYaw),
+                player.y, windupPosition.z - 12.0f * std::cos(targetYaw)};
+        const float previousYaw = trackingWindup.GetVisualPose().rootRotation.y;
+        const auto attacks = trackingWindup.Update(kStep, movingPlayer);
+        stationaryWindup.Update(kStep, {0.0f, player.y, 3.0f});
+        const bool released = trackingWindup.GetSpecialReleaseElapsed().has_value();
+        if (released != stationaryWindup.GetSpecialReleaseElapsed().has_value()) {
+            std::puts("FAIL: tracking during Needle Combo windup changed the release tick");
+            return 1;
+        }
+        const BossVisualPose trackingPose = trackingWindup.GetVisualPose();
+        if (released) {
+            const Vector3& dash = trackingWindup.GetNeedleComboDirection();
+            if (!trackingWindup.DidBeginNeedleDashThisStep() ||
+                !near(dash.x, -std::sin(targetYaw)) ||
+                !near(dash.z, -std::cos(targetYaw)) ||
+                !nearAngle(trackingPose.rootRotation.y, targetYaw)) {
+                std::puts("FAIL: Needle Combo dash did not take over from windup tracking");
+                return 1;
+            }
+            releasedAfterWindup = true;
+            break;
+        }
+        const float turn = overlapping ? 0.0f : std::clamp(
+            std::remainder(targetYaw - previousYaw, fullTurn),
+            -maximumWindupTurn, maximumWindupTurn);
+        if (!nearAngle(trackingPose.rootRotation.y, previousYaw + turn) ||
+            !nearAngle(trackingWindup.GetInterpolatedVisualPose(0.5f).rootRotation.y,
+                previousYaw + turn * 0.5f) ||
+            trackingWindup.DidBeginNeedleDashThisStep() || !attacks.empty()) {
+            std::puts("FAIL: Needle Combo windup facing did not track by the shortest turn");
+            return 1;
+        }
+        const BossVisualPose stationaryPose = stationaryWindup.GetVisualPose();
+        for (std::size_t index = 0; index < trackingPose.cones.size(); ++index) {
+            const Vector3& moving = trackingPose.cones[index].rootTranslation;
+            const Vector3& stationary = stationaryPose.cones[index].rootTranslation;
+            if (!near(moving.x, stationary.x) || !near(moving.y, stationary.y) ||
+                !near(moving.z, stationary.z) || !near(trackingPose.needleCharge[index],
+                    stationaryPose.needleCharge[index])) {
+                std::puts("FAIL: Needle Combo windup tracking changed local pullback");
+                return 1;
+            }
+        }
+    }
+    if (!releasedAfterWindup) {
+        std::puts("FAIL: Needle Combo did not release after all three pullbacks");
+        return 1;
+    }
     BattleBoss turningNeedle(config.boss);
     turningNeedle.Reset({0.0f, config.boss.hoverHeight, 34.5f});
     turningNeedle.BeginBehavior(BossMode::NeedleCombo);
-    for (int step = 0; step < 39; ++step)
+    for (int step = 0; step < needleWindupTicks; ++step)
         turningNeedle.Update(kStep, distantPlayer);
     const float initialNeedleYaw = turningNeedle.GetVisualPose().rootRotation.y;
     bool turnedWhileDashing = false;
@@ -990,7 +1063,7 @@ int main(int argc, char** argv) {
     const Vector3 originalNeedleTarget{0.0f, player.y, 0.0f};
     bool reachedLockDistance = false;
     float fastestNeedleStep = 0.0f;
-    for (int step = 0; step < 120; ++step) {
+    for (int step = 0; step < needleWindupTicks + 120; ++step) {
         const float previousZ = lockedNeedle.GetPosition().z;
         lockedNeedle.Update(kStep, originalNeedleTarget);
         fastestNeedleStep = std::max(fastestNeedleStep,
@@ -1043,7 +1116,7 @@ int main(int argc, char** argv) {
     }
     lockedNeedle.Reset({0.0f, config.boss.hoverHeight, 34.5f});
     lockedNeedle.BeginBehavior(BossMode::NeedleCombo);
-    for (int step = 0; step < 40; ++step)
+    for (int step = 0; step < needleWindupTicks + 2; ++step)
         lockedNeedle.Update(kStep, {10.0f, player.y, 0.0f});
     if (lockedNeedle.GetPosition().x < 0.1f) {
         std::puts("FAIL: Needle Combo reset retained its old locked direction");
@@ -1087,6 +1160,8 @@ int main(int argc, char** argv) {
     bool needleImpactMatchedFacing = true;
     bool needleTipMatchedPose = true;
     bool needleSweepStayedContinuous = true;
+    std::array<bool, 3> needleTintFadedOnStrike{};
+    bool needleTintPreservedStrikeOrder = true;
     int needleCueCount = 0;
     Vector3 previousStrikeTip{};
     std::uint64_t previousStrikeId = 0;
@@ -1095,7 +1170,7 @@ int main(int argc, char** argv) {
     bool beganNormalIdleBlend = false;
     bool enteredChargeForm = false;
     int chargeFormTicks = 0;
-    for (int step = 0; step < 300 &&
+    for (int step = 0; step < 400 &&
             boss.GetMode() == BossMode::NeedleCombo; ++step) {
         const BossVisualPose previousPose = boss.GetVisualPose();
         const auto events = boss.Update(kStep, player);
@@ -1204,6 +1279,17 @@ int main(int argc, char** argv) {
                             event.position.z - expectedTip.z);
                     if (!enteredImpact) {
                         needleTipMatchedPose &= tipDifference < 0.002f;
+                        needleTintFadedOnStrike[index] |=
+                            currentPose.needleCharge[index] <
+                                previousPose.needleCharge[index];
+                        for (std::size_t cone = 0; cone < 3; ++cone) {
+                            if (cone != index) {
+                                const float expectedTint = cone > index ? 1.0f : 0.0f;
+                                needleTintPreservedStrikeOrder &= std::abs(
+                                    currentPose.needleCharge[cone] - expectedTint) <
+                                    0.001f;
+                            }
+                        }
                     }
                     needleSweepStayedContinuous &= std::hypot(
                         event.position.x - event.previousPosition.x,
@@ -1254,11 +1340,17 @@ int main(int argc, char** argv) {
             needlePartMoved[2]);
         return 1;
     }
+    if (!needleTintPreservedStrikeOrder ||
+        !std::all_of(needleTintFadedOnStrike.begin(),
+            needleTintFadedOnStrike.end(), [](bool faded) { return faded; })) {
+        std::puts("FAIL: Needle Combo tint did not fade in strike order");
+        return 1;
+    }
     BattleBoss missedNeedle(config.boss);
     missedNeedle.Reset({0.0f, config.boss.hoverHeight, 34.5f});
     missedNeedle.BeginBehavior(BossMode::NeedleCombo);
     int missedNeedleStrikes = 0;
-    for (int step = 0; step < 180; ++step) {
+    for (int step = 0; step < needleWindupTicks + 180; ++step) {
         for (const BossAttackEvent& event : missedNeedle.Update(kStep,
                 player)) {
             missedNeedleStrikes += event.type ==
@@ -1278,6 +1370,22 @@ int main(int argc, char** argv) {
         std::abs(missedNeedle.GetInterpolatedVisualPose(0.0f)
             .cones[0].rootTranslation.z) > 0.001f) {
         std::puts("FAIL: canceled Needle Combo left a detached cone in the render pose");
+        return 1;
+    }
+    BattleBoss closeNeedle(config.boss);
+    closeNeedle.Reset({player.x, config.boss.hoverHeight, player.z});
+    closeNeedle.BeginBehavior(BossMode::NeedleCombo);
+    bool closeStrike = false;
+    for (int step = 0; step < needleWindupTicks + 4 && !closeStrike; ++step) {
+        const auto attacks = closeNeedle.Update(kStep, player);
+        if (closeNeedle.DidBeginNeedleDashThisStep()) {
+            std::puts("FAIL: a Needle Combo already in reach emitted a dash cue");
+            return 1;
+        }
+        closeStrike = HasAttack(attacks, BossAttackType::NeedleStrike);
+    }
+    if (!closeStrike) {
+        std::puts("FAIL: close Needle Combo did not strike after its windup");
         return 1;
     }
     const BossVisualPose barrageEntryPose = boss.GetVisualPose();
@@ -1380,6 +1488,127 @@ int main(int argc, char** argv) {
         std::puts("FAIL: final barrage ascent, dive, firing and pose sequence");
         return 1;
     }
+    BattleBoss aimedBarrage(config.boss);
+    aimedBarrage.Reset({0.0f, config.boss.hoverHeight, config.boss.barrageDeploymentZ});
+    aimedBarrage.BeginBehavior(BossMode::FullBarrage);
+    const Vector3 beforeTurnPlayer{6.0f, player.y, 2.0f};
+    const Vector3 firingStartPlayer{-6.0f, player.y, 2.0f};
+    BattleBoss trackingBarrage = aimedBarrage;
+    BattleBoss stationaryBarrage = aimedBarrage;
+    int trackedShots = 0;
+    bool trackedAcrossWrap = false;
+    for (int step = 0; step < 600 && trackingBarrage.GetMode() == BossMode::FullBarrage; ++step) {
+        const bool firing = trackingBarrage.GetSpecialReleaseElapsed().has_value() &&
+            trackingBarrage.GetNeedlePose() == BossNeedlePose::Spread;
+        const Vector3 trackingTarget = firing ? beforeTurnPlayer : firingStartPlayer;
+        const float yawBefore = trackingBarrage.GetVisualPose().rootRotation.y;
+        const auto shots = trackingBarrage.Update(kStep, trackingTarget);
+        const auto stationaryShots = stationaryBarrage.Update(kStep, firingStartPlayer);
+        if (!std::equal(shots.begin(), shots.end(), stationaryShots.begin(), stationaryShots.end(),
+                [](const BossAttackEvent& a, const BossAttackEvent& b) {
+                    return a.type == b.type &&
+                        a.position.x == b.position.x && a.position.y == b.position.y &&
+                        a.position.z == b.position.z && a.direction.x == b.direction.x &&
+                        a.direction.y == b.direction.y && a.direction.z == b.direction.z &&
+                        a.oscillationPhase == b.oscillationPhase;
+                })) {
+            std::puts("FAIL: Swarmfall firing aim changed the crystal timing or route");
+            return 1;
+        }
+        trackedShots += static_cast<int>(shots.size());
+        if (firing) {
+            const Vector3& position = trackingBarrage.GetPosition();
+            const float targetYaw = std::atan2(trackingTarget.x - position.x,
+                trackingTarget.z - position.z) + std::numbers::pi_v<float>;
+            const float yaw = trackingBarrage.GetVisualPose().rootRotation.y;
+            const float delta = std::remainder(yaw - yawBefore,
+                2.0f * std::numbers::pi_v<float>);
+            const float maxTurn = config.boss.chargeAimTurnSpeed * kStep;
+            const float expected = std::clamp(std::remainder(targetYaw - yawBefore,
+                2.0f * std::numbers::pi_v<float>), -maxTurn, maxTurn);
+            if (!near(delta, expected)) {
+                std::puts("FAIL: Swarmfall did not smoothly track the player during firing");
+                return 1;
+            }
+            trackedAcrossWrap |= delta < 0.0f &&
+                std::abs(targetYaw - yawBefore) > std::numbers::pi_v<float>;
+        }
+    }
+    if (!trackedAcrossWrap || trackedShots != 10 ||
+        trackingBarrage.GetMode() != BossMode::Charge) {
+        std::puts("FAIL: Swarmfall did not complete ten tracked shots and enter Charge");
+        return 1;
+    }
+    bool reachedExit = false;
+    for (int step = 0; step < 600 && !reachedExit; ++step) {
+        aimedBarrage.Update(kStep, beforeTurnPlayer);
+        reachedExit = aimedBarrage.GetMode() == BossMode::FullBarrage &&
+            aimedBarrage.GetNeedlePose() == BossNeedlePose::ChargeForm;
+    }
+    const float beforeTurn = aimedBarrage.GetVisualPose().rootRotation.y;
+    const Vector3 prepPlayer{-6.0f, player.y, 2.0f};
+    aimedBarrage.Update(kStep, prepPlayer);
+    const float firstTurn = std::remainder(
+        aimedBarrage.GetVisualPose().rootRotation.y - beforeTurn,
+        2.0f * std::numbers::pi_v<float>);
+    if (!reachedExit || !near(firstTurn, config.boss.chargeAimTurnSpeed * kStep) ||
+        !nearAngle(aimedBarrage.GetInterpolatedVisualPose(0.5f).rootRotation.y,
+            beforeTurn + firstTurn * 0.5f)) {
+        std::puts("FAIL: Swarmfall exit did not aim smoothly across the angle boundary");
+        return 1;
+    }
+    for (int step = 0; step < 120 && aimedBarrage.GetMode() == BossMode::FullBarrage; ++step)
+        aimedBarrage.Update(kStep, prepPlayer);
+    if (aimedBarrage.GetMode() != BossMode::Charge) {
+        std::puts("FAIL: Swarmfall aim test reached an unexpected followup mode");
+        return 1;
+    }
+    const Vector3 lateDodge{23.0f, player.y, 30.0f};
+    float simulatedPrepareTime = 0.0f;
+    int prepareTicks = 0;
+    while (simulatedPrepareTime < config.boss.chargePrepareDuration && prepareTicks < 120) {
+        ++prepareTicks;
+        simulatedPrepareTime += kStep;
+        const bool launchTick = simulatedPrepareTime >= config.boss.chargePrepareDuration;
+        const float previousYaw = aimedBarrage.GetVisualPose().rootRotation.y;
+        const Vector3 previousPosition = aimedBarrage.GetPosition();
+        aimedBarrage.Update(kStep, launchTick ? lateDodge : prepPlayer);
+        const float yaw = aimedBarrage.GetVisualPose().rootRotation.y;
+        const Vector3& position = aimedBarrage.GetPosition();
+        const bool pullingBack = simulatedPrepareTime > config.boss.chargeTurnDuration &&
+            simulatedPrepareTime <= config.boss.chargeTurnDuration +
+                config.boss.chargePullbackDuration;
+        const float pullbackStep = config.boss.chargePullbackDistance * kStep /
+            config.boss.chargePullbackDuration;
+        if (aimedBarrage.DidBeginChargeThisStep() != launchTick ||
+            std::abs(std::remainder(yaw - previousYaw,
+                2.0f * std::numbers::pi_v<float>)) >
+                config.boss.chargeAimTurnSpeed * kStep + 0.001f ||
+            (pullingBack && (!near(position.x - previousPosition.x,
+                std::sin(yaw) * pullbackStep) ||
+                !near(position.z - previousPosition.z, std::cos(yaw) * pullbackStep)))) {
+            std::puts("FAIL: Swarmfall Charge changed timing or left its visible aim axis");
+            return 1;
+        }
+    }
+    const float lockedYaw = aimedBarrage.GetVisualPose().rootRotation.y;
+    const Vector3 lockedDirection = aimedBarrage.GetChargeDirection();
+    const Vector3 dashStart = aimedBarrage.GetPosition();
+    const auto dashEvents = aimedBarrage.Update(kStep, lateDodge);
+    const auto tip = std::find_if(dashEvents.begin(), dashEvents.end(),
+        [](const BossAttackEvent& event) { return event.type == BossAttackType::ChargeImpact; });
+    const Vector3& dashPosition = aimedBarrage.GetPosition();
+    if (!near(lockedDirection.x, -std::sin(lockedYaw)) ||
+        !near(lockedDirection.z, -std::cos(lockedYaw)) ||
+        !nearAngle(aimedBarrage.GetVisualPose().rootRotation.y, lockedYaw) ||
+        !near(dashPosition.x, dashStart.x + lockedDirection.x * config.boss.chargeSpeed * kStep) ||
+        !near(dashPosition.z, dashStart.z + lockedDirection.z * config.boss.chargeSpeed * kStep) ||
+        tip == dashEvents.end() ||
+        !near(tip->position.x, dashPosition.x + lockedDirection.x * config.boss.chargeTipOffset) ||
+        !near(tip->position.z, dashPosition.z + lockedDirection.z * config.boss.chargeTipOffset)) {
+        std::puts("FAIL: Swarmfall dash and tip did not lock to the displayed yaw");
+        return 1;
+    }
     const auto verifyCrystalExit = [&](bool spike) {
         BossCombatConfig crystalConfig = config.boss;
         crystalConfig.idleDecisionInterval = 100.0f;
@@ -1442,6 +1671,23 @@ int main(int argc, char** argv) {
     }
     if (closeBarrage.GetMode() != BossMode::Cruise) {
         std::puts("FAIL: final barrage did not avoid close-range charge");
+        return 1;
+    }
+    const auto cruiseRingStart = closeBarrage.GetBarrageRing();
+    for (int step = 0; step < 10; ++step) {
+        closeBarrage.Update(kStep,
+            {0.0f, 1.7f, config.boss.barrageDeploymentZ});
+    }
+    const auto cruiseRingFading = closeBarrage.GetBarrageRing();
+    for (int step = 0; step < 15; ++step) {
+        closeBarrage.Update(kStep,
+            {0.0f, 1.7f, config.boss.barrageDeploymentZ});
+    }
+    if (!cruiseRingStart || !cruiseRingFading ||
+        std::abs(cruiseRingStart->radius - cruiseRingFading->radius) > 0.001f ||
+        cruiseRingFading->opacity >= cruiseRingStart->opacity ||
+        closeBarrage.GetBarrageRing()) {
+        std::puts("FAIL: close-range barrage ring did not fade without expanding");
         return 1;
     }
     BattleBoss travelingBarrage(config.boss);

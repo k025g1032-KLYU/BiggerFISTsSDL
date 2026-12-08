@@ -14,6 +14,8 @@ class UiDrawList;
 class CockpitPresentation;
 struct ModelScene;
 
+void DrawBossAttackTransmission(UiDrawList& list, const CombatSession& battle);
+
 void BuildFullGameUi(const FlowScreenState& flow, const TutorialSession* tutorial,
     const CombatSession* battle, const FirstPersonGame& player,
     double elapsedSeconds, const CockpitPresentation& cockpit,

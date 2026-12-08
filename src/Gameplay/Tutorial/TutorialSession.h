@@ -76,10 +76,12 @@ private:
     float previousYaw_ = 0.0f;
     float previousPitch_ = 0.0f;
     Vector3 previousPosition_{};
+    bool wasCameraDriving_ = false;
     bool cockpitConnected_ = false;
     bool cockpitAlignmentPending_ = false;
     bool leftHit_ = false;
     bool rightHit_ = false;
+    bool dodgePerformed_ = false;
     int defenseInstructionTicksRemaining_ = 0;
     bool defenseInstructionComplete_ = false;
     TutorialVoiceCue cue_{};

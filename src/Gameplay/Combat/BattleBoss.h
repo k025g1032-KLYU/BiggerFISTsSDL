@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 enum class BossMode {
@@ -55,10 +56,16 @@ struct BossVisualPose {
     Vector3 rootRotation{};
     Vector3 coreRotation{};
     std::array<BossPartPose, 3> cones{};
+    std::array<float, 3> needleCharge{};
     std::array<BossPartPose, 6> spikes{};
     std::array<BossPartPose, 4> cubes{};
     float spreadSpin = 0.0f;
     float crystalAngle = 0.0f;
+};
+
+struct BossBarrageRing {
+    float radius = 0.0f;
+    float opacity = 0.0f;
 };
 
 class BattleBoss {
@@ -95,6 +102,8 @@ public:
             mode_ == BossMode::UltimateRecovering;
     }
     float GetModeTime() const { return modeTime_; }
+    std::optional<float> GetSpecialReleaseElapsed() const;
+    std::optional<BossBarrageRing> GetBarrageRing() const;
     const char* GetSpreadTriggerName() const { return spreadTriggerName_; }
     bool IsRocketDodging() const { return rocketDodgeTimer_ > 0.0f; }
     bool DidBeginRocketDodgeThisStep() const { return beganRocketDodgeThisStep_; }
@@ -103,6 +112,9 @@ public:
     }
     bool DidBeginChargeThisStep() const {
         return beganChargeThisStep_;
+    }
+    bool DidBeginNeedleDashThisStep() const {
+        return beganNeedleDashThisStep_;
     }
     bool DidBeginStrikeThisStep() const {
         return beganStrikeThisStep_;
@@ -140,6 +152,7 @@ private:
     void BeginCruise(const Vector3& playerPosition);
     void UpdateCruise(float seconds, const Vector3& playerPosition);
     void UpdateFullBarrage(float seconds, const Vector3& playerPosition);
+    void TurnChargeAim(float seconds, const Vector3& towardPlayer);
     int ResolvePlayerQuadrant(const Vector3& playerPosition);
     bool SelectCruiseTarget(const Vector3& playerPosition, int quadrant,
         int excludedCandidate = -1);
@@ -150,9 +163,11 @@ private:
     bool BeginSpreadCounter(const Vector3& playerPosition);
     BossVisualPose CalculateTargetVisualPose() const;
     void UpdateVisualPose(float seconds);
-    void InitializeNeedleVisual(const Vector3& playerPosition);
+    void InitializeNeedleVisual();
     void UpdateNeedleVisualAnchors();
     void TranslateNeedleVisual(const Vector3& movement);
+    float NeedleWindupDuration() const;
+    float NeedlePullbackProgress(std::size_t index) const;
     Vector3 GetNeedleComboTipPosition(std::size_t index) const;
     void UpdateDefeat(float seconds);
     void UpdateKnockback(float seconds);
@@ -174,6 +189,10 @@ private:
     std::uint64_t chargeTipAttackId_ = 0;
     std::uint64_t chargeBodyAttackId_ = 0;
     float modeTime_ = 0.0f;
+    float specialReleaseModeTime_ = -1.0f;
+    float barrageRingRadius_ = 0.0f;
+    bool barrageFollowup_ = false;
+    float barrageRingExitTime_ = -1.0f;
     BarragePhase barragePhase_ = BarragePhase::TurningUp;
     float barragePhaseTime_ = 0.0f;
     float barragePitch_ = 0.0f;
@@ -236,8 +255,6 @@ private:
     bool needleDashDirectionLocked_ = false;
     float needleDashRemaining_ = 0.0f;
     bool needleVisualInitialized_ = false;
-    float needleEntryYaw_ = 0.0f;
-    float needleTargetYaw_ = 0.0f;
     std::array<BossPartPose, 3> needleEntryCones_{};
     Vector3 needleVisualDirection_{};
     Vector3 needleVisualTarget_{};
@@ -290,6 +307,7 @@ private:
     bool beganRocketDodgeThisStep_ = false;
     bool beganCrystalLaunchThisStep_ = false;
     bool beganStrikeThisStep_ = false;
+    bool beganNeedleDashThisStep_ = false;
     Vector3 lastPlayerPosition_{};
     Vector3 defeatVelocity_{};
     Vector3 defeatRotation_{};

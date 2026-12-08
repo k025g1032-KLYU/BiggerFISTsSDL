@@ -342,18 +342,40 @@ bool VerifyTutorialProjectileModel() {
     assets.Add("tutorial_target", target);
     assets.Add("missile", missile);
     assets.Add("flame", flame);
+    assets.SetPose("tutorial_target", {1.0f, 1.0f, 1.0f}, {}, {});
+    assets.SetPose("flame", {1.0f, 1.0f, 1.0f}, {}, {});
     FirstPersonScenePresenter presenter(ModelScene{});
     presenter.Sync(player);
+    for (const Vector3 direction : {Vector3{0.0f, 0.0f, -1.0f},
+            Vector3{1.0f, -0.2f, 0.0f}, Vector3{-1.0f, -0.2f, 0.0f},
+            Vector3{0.7f, 0.0f, 0.7f}}) {
+        Vector3 unit{};
+        if (!TryNormalizeVector(direction, unit)) return false;
+        // Newly spawned targets have identical current and previous positions.
+        presenter.SyncTutorial(player, assets, false, unit);
+        const ModelScene& scene = presenter.GetScene();
+        const ModelInstance* body = FindModelById(scene,
+            "tutorial_target_tutorial_missile");
+        const ModelInstance* tail = FindModelById(scene, "tutorial_missile_tail");
+        Matrix4x4 bodyWorld{};
+        Matrix4x4 tailWorld{};
+        if (!body || body->meshIndex != 41 ||
+            std::abs(body->scale - 0.45f / 1.25f) > 0.0001f ||
+            !tail || tail->meshIndex != 43 || tail->renderLayer != ModelRenderLayer::World ||
+            !TryBuildModelWorldTransform(scene, *body, bodyWorld) ||
+            !TryBuildModelWorldTransform(scene, *tail, tailWorld)) return false;
+        const auto& noseAxis = bodyWorld.elements[2];
+        const auto& flameAxis = tailWorld.elements[1];
+        const Vector3 tailOffset = SubtractVectors(tail->position, body->position);
+        if (DotVectors({-noseAxis[0], -noseAxis[1], -noseAxis[2]}, unit) <
+                body->scale - 0.0001f ||
+            DotVectors({flameAxis[0], flameAxis[1], flameAxis[2]}, unit) >
+                -tail->scaleAxes.y + 0.0001f ||
+            std::abs(DotVectors(tailOffset, unit) + 0.663f) > 0.0001f)
+            return false;
+    }
     presenter.SyncTutorial(player, assets, false);
-    const ModelScene& scene = presenter.GetScene();
-    const ModelInstance* body = FindModelById(scene,
-        "tutorial_target_tutorial_missile");
-    const ModelInstance* tail = FindModelById(scene,
-        "tutorial_missile_tail");
-    return body && body->meshIndex == 41 &&
-        std::abs(body->scale - 0.45f / 1.25f) < 0.0001f &&
-        tail && tail->meshIndex == 43 &&
-        tail->renderLayer == ModelRenderLayer::World;
+    return !FindModelById(presenter.GetScene(), "tutorial_missile_tail");
 }
 
 bool VerifyTutorialVisualEffects() {
@@ -676,6 +698,116 @@ bool VerifyEnemyInterpolation(const BattleCombatConfig& combat) {
         }
     }
     return false;
+}
+
+bool VerifyBossWindupEffects(const BattleCombatConfig& combat) {
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 5.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession battle(BattlePreviewKind::Practice, player, {}, combat);
+    FirstPersonScenePresenter presenter(ModelScene{});
+    BattleAssetCatalog assets;
+    for (const char* key : {"boss_core", "boss_cone_left", "boss_cone_right",
+            "boss_cone_lower", "explosion_flash", "boss_charge_ring"})
+        assets.Add(key, ModelInstance{});
+    const auto update = [&](PracticeCommand command = PracticeCommand::None) {
+        GameInput input{};
+        input.practiceCommand = command;
+        battle.Update(kStep, input, 0.0f, 0.0f);
+    };
+    const auto sync = [&] {
+        presenter.Sync(player);
+        presenter.SyncBattle(battle, assets, 1.0f);
+    };
+    const auto find = [&](std::string_view id) {
+        return FindModelById(presenter.GetScene(), id);
+    };
+    update(PracticeCommand::BossSpawn);
+    for (int tick = 0; tick < 600 &&
+            battle.GetBoss()->GetMode() == BossMode::Entrance; ++tick) update();
+    update(PracticeCommand::BossNeedleCombo);
+    const auto& needleEvents = battle.GetFeedbackEvents();
+    if (std::count(needleEvents.begin(), needleEvents.end(),
+            BattleFeedbackEvent::BossNeedleStarted) != 1 ||
+        std::count(needleEvents.begin(), needleEvents.end(),
+            BattleFeedbackEvent::BossTransmissionOpened) != 1) return false;
+    for (int tick = 0; tick < 59; ++tick) update();
+    sync();
+    const auto* left = find("battle_boss_left_cone");
+    const auto* right = find("battle_boss_right_cone");
+    const auto* lower = find("battle_boss_lower_cone");
+    if (!left || !right || !lower ||
+        !(left->colorTint.y < right->colorTint.y &&
+            right->colorTint.y < lower->colorTint.y) ||
+        find("battle_boss_needle_windup_1") ||
+        battle.GetBoss()->GetSpecialReleaseElapsed())
+        return false;
+    int dashSounds = 0;
+    for (int tick = 0; tick < 76; ++tick) {
+        update();
+        const auto& currentEvents = battle.GetFeedbackEvents();
+        dashSounds += static_cast<int>(std::count(currentEvents.begin(),
+            currentEvents.end(), BattleFeedbackEvent::BossNeedleDashLaunched));
+        if (std::count(currentEvents.begin(), currentEvents.end(),
+                BattleFeedbackEvent::BossTransmissionOpened) != 0) return false;
+    }
+    if (dashSounds != 1) return false;
+
+    update(PracticeCommand::BossFullBarrage);
+    const auto& events = battle.GetFeedbackEvents();
+    if (std::count(events.begin(), events.end(),
+            BattleFeedbackEvent::BossBarrageStarted) != 1) return false;
+    sync();
+    if (find("battle_boss_barrage_ring")) return false;
+    for (int tick = 0; tick < 250 && !battle.GetBoss()->GetSpecialReleaseElapsed(); ++tick)
+        update();
+    const auto& releaseEvents = battle.GetFeedbackEvents();
+    if (std::count(releaseEvents.begin(), releaseEvents.end(),
+            BattleFeedbackEvent::BossBarrageReleased) != 1 ||
+        std::count(releaseEvents.begin(), releaseEvents.end(),
+            BattleFeedbackEvent::BossTransmissionOpened) != 1) return false;
+    sync();
+    const auto* ring = find("battle_boss_barrage_ring");
+    if (!ring || ring->lightingMode != ModelLightingMode::Unlit) return false;
+    if (std::abs(ring->scale - 1.95f) > 0.002f) return false;
+    for (int tick = 0; tick < 24; ++tick) update();
+    sync();
+    ring = find("battle_boss_barrage_ring");
+    if (!ring || std::abs(ring->scale - 3.2f) > 0.002f) return false;
+    for (int tick = 0; tick < 60; ++tick) update();
+    sync();
+    ring = find("battle_boss_barrage_ring");
+    if (!ring || std::abs(ring->scale - 3.9f) > 0.002f) return false;
+    int repeatedReleases = 0;
+    float lastBarrageScale = ring->scale;
+    for (int tick = 0; tick < 560 &&
+            !battle.GetBoss()->DidBeginChargeThisStep(); ++tick) {
+        update();
+        const auto& currentEvents = battle.GetFeedbackEvents();
+        repeatedReleases += static_cast<int>(std::count(currentEvents.begin(),
+            currentEvents.end(), BattleFeedbackEvent::BossBarrageReleased));
+        repeatedReleases += static_cast<int>(std::count(currentEvents.begin(),
+            currentEvents.end(), BattleFeedbackEvent::BossTransmissionOpened));
+        const auto state = battle.GetBoss()->GetBarrageRing();
+        if (!state || state->radius > 6.35f) return false;
+        if (battle.GetBoss()->GetMode() == BossMode::FullBarrage)
+            lastBarrageScale = state->radius;
+        else if (std::abs(state->radius - lastBarrageScale) > 0.002f)
+            return false;
+    }
+    sync();
+    ring = find("battle_boss_barrage_ring");
+    if (repeatedReleases != 0 || !battle.GetBoss()->DidBeginChargeThisStep() ||
+        !ring) return false;
+    const float dashStartScale = ring->scale;
+    const float dashStartOpacity = ring->opacity;
+    for (int tick = 0; tick < 8; ++tick) update();
+    sync();
+    ring = find("battle_boss_barrage_ring");
+    if (!ring || ring->scale <= dashStartScale || ring->opacity >= dashStartOpacity)
+        return false;
+    for (int tick = 0; tick < 25; ++tick) update();
+    sync();
+    return !find("battle_boss_barrage_ring");
 }
 
 bool VerifyBossHierarchy(const BattleCombatConfig& combat) {
@@ -1090,6 +1222,10 @@ int main(int argc, char** argv) {
         std::puts("FAIL: Boss core, cone or crystal parent transform differed from the original hierarchy");
         return 1;
     }
+    if (!VerifyBossWindupEffects(combat)) {
+        std::puts("FAIL: Boss needle tint, Swarmfall ring or attack cues");
+        return 1;
+    }
     if (!VerifyDefensePresentationReset(combat)) {
         std::puts("FAIL: destroyed defense visuals leaked into the next Tutorial or reset");
         return 1;
@@ -1115,7 +1251,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (!VerifyTutorialProjectileModel()) {
-        std::puts("FAIL: training projectile must use the scaled Target model");
+        std::puts("FAIL: training projectile must use the scaled Target and align its flame");
         return 1;
     }
     if (!VerifyTutorialVisualEffects()) {

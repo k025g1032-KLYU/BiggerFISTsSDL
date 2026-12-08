@@ -22,6 +22,13 @@
 enum class BattlePhase { Ready, Countdown, Playing, Clear, GameOver };
 enum class BattleAttackType { Punch, RocketPunch, Ultimate };
 
+struct BossAttackTransmission {
+    static constexpr double kDurationSeconds = 4.0;
+    static constexpr double kFadeSeconds = 0.3;
+    BossMode attack;
+    double elapsedSeconds = 0.0;
+};
+
 struct BattleAttackImpact {
     BattleAttackType type = BattleAttackType::Punch;
     Vector3 previousPosition{};
@@ -174,6 +181,9 @@ public:
     void SetEncounterConfig(EncounterConfig config);
     const BattleCombatConfig& GetConfig() const { return config_; }
     const BattleBoss* GetBoss() const { return boss_ ? &*boss_ : nullptr; }
+    const std::optional<BossAttackTransmission>& GetBossAttackTransmission() const {
+        return bossTransmission_;
+    }
     const FirstPersonGame& GetPlayerGame() const { return player_; }
     const std::vector<BattleFeedbackEvent>& GetFeedbackEvents() const {
         return feedbackEvents_;
@@ -229,6 +239,7 @@ private:
     std::string NextTargetId();
     void ApplyPracticeCommand(PracticeCommand command);
     void TriggerBossNeedleComboTest();
+    void UpdateBossTransmission(float seconds);
     void UpdatePracticePattern(float seconds);
     void AdvancePracticePattern(PracticeCommand pattern, float seconds,
         float& timer, int& index);
@@ -241,6 +252,7 @@ private:
     std::vector<BattleEnemy> enemies_;
     std::vector<BattleProjectile> projectiles_;
     std::optional<BattleBoss> boss_;
+    std::optional<BossAttackTransmission> bossTransmission_;
     std::uint64_t nextId_ = 1;
     std::mt19937 random_{0xB16F157u};
     float countdown_ = 0.0f;

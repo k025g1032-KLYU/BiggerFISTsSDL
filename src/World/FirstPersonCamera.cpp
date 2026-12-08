@@ -54,20 +54,20 @@ void FirstPersonCamera::SetTutorialBaseBriefingProgress(float progress) {
     pitch_ = briefingStartPitch_ * (1.0f - ratio);
 }
 
-void FirstPersonCamera::BeginTutorialDefenseFacing() {
+void FirstPersonCamera::BeginTutorialDefenseFacing(float targetYaw, float targetPitch) {
     defenseStartYaw_ = yaw_;
     defenseStartPitch_ = pitch_;
-    if (controlMode_ == CameraControlMode::AligningToDriving)
-        controlMode_ = CameraControlMode::Observation;
+    defenseTargetYaw_ = targetYaw;
+    defenseTargetPitch_ = targetPitch;
 }
 
 void FirstPersonCamera::SetTutorialDefenseFacingProgress(float progress) {
     const float ratio = std::clamp(progress, 0.0f, 1.0f);
-    const float turn = std::remainder(-defenseStartYaw_,
+    const float turn = std::remainder(defenseTargetYaw_ - defenseStartYaw_,
         2.0f * std::numbers::pi_v<float>);
     yaw_ = std::remainder(defenseStartYaw_ + turn * ratio,
         2.0f * std::numbers::pi_v<float>);
-    pitch_ = defenseStartPitch_ * (1.0f - ratio);
+    pitch_ = std::lerp(defenseStartPitch_, defenseTargetPitch_, ratio);
 }
 
 void FirstPersonCamera::UpdateControl(float seconds, float bodyYaw) {

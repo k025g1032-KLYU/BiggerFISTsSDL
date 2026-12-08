@@ -23,8 +23,11 @@ enum class BattleFeedbackEvent {
     BossDodged,
     BossStriking,
     BossNeedleStarted,
+    BossNeedleDashLaunched,
     BossBarrageStarted,
+    BossBarrageReleased,
     BossChargeLaunched,
+    BossTransmissionOpened,
     ProjectileExploded,
     ShieldedProjectileExploded,
     BossSpreadBurstExploded

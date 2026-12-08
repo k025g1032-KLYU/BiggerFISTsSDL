@@ -242,8 +242,46 @@ int main() {
     observedDefense.SetTutorialDefenseFacing(false);
     success &= Expect(!observedDefense.GetCamera().ShouldBodyFollowCamera() &&
         observedYaw > 0.0f &&
+        Near(observedDefense.GetCamera().GetYaw(), observedYaw) &&
         Near(observedDefense.GetPlayer().GetBodyYaw(), 0.0f),
         "Defense preserves an already detached view through its forward turn");
+    observedDefense.SetTutorialDefenseFacing(true);
+    for (int tick = 0; tick < 24; ++tick)
+        observedDefense.Update(1.0 / 60.0, {}, 0.0f, 0.0f);
+    observedDefense.BeginTutorialDefenseViewReturn();
+    for (int tick = 0; tick < 24; ++tick)
+        observedDefense.Update(1.0 / 60.0, {}, 0.0f, 0.0f);
+    observedDefense.SetTutorialDefenseFacing(false);
+    success &= Expect(observedDefense.GetCamera().GetControlMode() ==
+            CameraControlMode::Observation &&
+        Near(observedDefense.GetCamera().GetYaw(), observedYaw),
+        "Defense restores a detached view when the player does not take over");
+
+    FirstPersonGame aligningDefense(GameConfig{}, {0.0f, 5.85f, 0.0f},
+        std::vector<FirstPersonTarget>{});
+    aligningDefense.BeginTutorialVisualCheck();
+    aligningDefense.Update(1.0 / 60.0, {}, 500.0f, 0.0f);
+    aligningDefense.Update(1.0 / 60.0, detachView, 0.0f, 0.0f);
+    const float alignmentYaw = aligningDefense.GetCamera().GetYaw();
+    aligningDefense.SetTutorialDefenseFacing(true);
+    for (int tick = 0; tick < 30; ++tick)
+        aligningDefense.Update(1.0 / 60.0, {}, 0.0f, 0.0f);
+    success &= Expect(aligningDefense.GetCamera().GetControlMode() ==
+            CameraControlMode::AligningToDriving &&
+        Near(aligningDefense.GetCamera().GetYaw(), 0.0f),
+        "Defense pauses pending driver alignment at the demonstration view");
+    aligningDefense.BeginTutorialDefenseViewReturn();
+    for (int tick = 0; tick < 24; ++tick)
+        aligningDefense.Update(1.0 / 60.0, {}, 0.0f, 0.0f);
+    aligningDefense.SetTutorialDefenseFacing(false);
+    success &= Expect(aligningDefense.GetCamera().GetControlMode() ==
+            CameraControlMode::AligningToDriving &&
+        Near(aligningDefense.GetCamera().GetYaw(), alignmentYaw),
+        "Dodge inherits the original pending alignment and its yaw");
+    for (int tick = 0; tick < 30; ++tick)
+        aligningDefense.Update(1.0 / 60.0, {}, 0.0f, 0.0f);
+    success &= Expect(aligningDefense.GetCamera().ShouldBodyFollowCamera(),
+        "The player-requested alignment resumes after Defense");
 
     const ModelInstance targetBefore = game.GetScene().models.front();
     game.Update(0.25, input, 100.0f, -50.0f);
@@ -547,9 +585,12 @@ int main() {
     GameInput moving{};
     moving.moveY = -1.0f;
     for (int tick = 0; tick < 20; ++tick)
-        defenseGame.Update(1.0 / 60.0, moving, tick == 0 ? 700.0f : 0.0f, 0.0f);
+        defenseGame.Update(1.0 / 60.0, moving, tick == 0 ? 700.0f : 0.0f,
+            tick == 0 ? 100.0f : 0.0f);
     const Vector3 defensePosition = defenseGame.GetPlayer().GetPosition();
+    const float bodyYawBeforeDefense = defenseGame.GetPlayer().GetBodyYaw();
     const float initialDefenseYaw = defenseGame.GetCamera().GetYaw();
+    const float initialDefensePitch = defenseGame.GetCamera().GetPitch();
     defenseGame.SetTutorialDefenseFacing(true);
     for (int tick = 0; tick < 12; ++tick)
         defenseGame.Update(1.0 / 60.0, moving, 200.0f, 100.0f);
@@ -564,12 +605,28 @@ int main() {
         defenseGame.Update(1.0 / 60.0, moving, 200.0f, 100.0f);
     success &= Expect(Near(defenseGame.GetCamera().GetYaw(), 0.0f) &&
         Near(defenseGame.GetCamera().GetPitch(), 0.0f) &&
-        Near(defenseGame.GetPlayer().GetBodyYaw(), 0.0f) &&
+        Near(defenseGame.GetPlayer().GetBodyYaw(), bodyYawBeforeDefense) &&
         Near(defenseGame.GetPlayer().GetPosition().z, defensePosition.z),
-        "Defense locks camera, body and position at the forward direction");
+        "Defense faces the camera forward while preserving the body yaw");
+    defenseGame.BeginTutorialDefenseViewReturn();
+    for (int tick = 0; tick < 12; ++tick)
+        defenseGame.Update(1.0 / 60.0, moving, 0.0f, 0.0f);
+    success &= Expect(Near(defenseGame.GetCamera().GetYaw(),
+            initialDefenseYaw * 0.5f) &&
+        Near(defenseGame.GetCamera().GetPitch(), initialDefensePitch * 0.5f),
+        "Defense restores the driving view smoothly during confirmation");
+    for (int tick = 0; tick < 12; ++tick)
+        defenseGame.Update(1.0 / 60.0, moving, 0.0f, 0.0f);
     defenseGame.SetTutorialDefenseFacing(false);
+    success &= Expect(defenseGame.GetCamera().ShouldBodyFollowCamera() &&
+        Near(defenseGame.GetCamera().GetYaw(), initialDefenseYaw) &&
+        Near(defenseGame.GetCamera().GetPitch(), initialDefensePitch) &&
+        Near(defenseGame.GetPlayer().GetBodyYaw(), bodyYawBeforeDefense),
+        "Dodge inherits the previous driving view without an automatic body turn");
     defenseGame.Update(1.0 / 60.0, moving, 0.0f, 0.0f);
-    success &= Expect(defenseGame.GetPlayer().GetPosition().z > defensePosition.z,
+    const Vector3 dodgePosition = defenseGame.GetPlayer().GetPosition();
+    success &= Expect(std::hypot(dodgePosition.x - defensePosition.x,
+            dodgePosition.z - defensePosition.z) > 0.001f,
         "Movement resumes after the Defense demonstration");
 
     if (success) {

@@ -408,6 +408,88 @@ bool VerifyOfflineBaseFailure() {
         !player.GetVitality().IsDefeated() && battle.GetPhase() == BattlePhase::GameOver &&
         ShowsGameOver(list);
 }
+
+bool VerifyBossAttackTransmission() {
+    constexpr float step = 1.0f / 60.0f;
+    FirstPersonGame player(GameConfig{}, {0.0f, 5.85f, 5.0f},
+        std::vector<FirstPersonTarget>{});
+    CombatSession battle(BattlePreviewKind::Practice, player);
+    const auto update = [&](PracticeCommand command = PracticeCommand::None) {
+        GameInput input{};
+        input.practiceCommand = command;
+        battle.Update(step, input, 0.0f, 0.0f);
+    };
+    FlowScreenState flow{};
+    flow.phase = FlowPhase::Tutorial;
+    flow.presentation = FlowPresentation::Normal;
+    const ModelScene scene;
+    const CockpitPresentation cockpit;
+    UiDrawList list;
+    const auto draw = [&] {
+        BuildFullGameUi(flow, nullptr, &battle, player, 0.0, cockpit,
+            false, scene, list);
+    };
+    update(PracticeCommand::BossSpawn);
+    for (int tick = 0; tick < 600 &&
+            battle.GetBoss()->GetMode() == BossMode::Entrance; ++tick) update();
+    update(PracticeCommand::BossNeedleCombo);
+    draw();
+    const int sender = FindText(list, "UNKNOWN", 954, 64);
+    const int needle = FindText(list, "ShatterSting", 954, 95);
+    if (sender < 0 || needle <= sender ||
+        list.GetCommands()[needle].placement != UiPlacement::RightEdge ||
+        FindText(list, "ShatterSting", 954, 64) >= 0 ||
+        FindText(list, "ARSENAL CHIEF", 954, 64) >= 0 ||
+        FindText(list, "CONNECTED", 1140, 65, 0.8f) >= 0) return false;
+    update(PracticeCommand::BossFullBarrage);
+    draw();
+    if (FindText(list, "Swarmfall", 954, 95) >= 0 ||
+        FindText(list, "ShatterSting", 954, 95) < 0) return false;
+    for (int tick = 0; tick < 250 && !battle.GetBoss()->GetSpecialReleaseElapsed(); ++tick)
+        update();
+    draw();
+    if (FindText(list, "Swarmfall", 954, 95) < 0 ||
+        FindText(list, "ShatterSting", 954, 95) >= 0) return false;
+    for (int tick = 0; tick < 221; ++tick) update();
+    draw();
+    const int full = FindText(list, "Swarmfall", 954, 95);
+    if (full < 0 || list.GetCommands()[full].color.a < 0.99f) return false;
+    for (int tick = 0; tick < 10; ++tick) update();
+    draw();
+    const int fading = FindText(list, "Swarmfall", 954, 95);
+    if (fading < 0 ||
+        !Near(list.GetCommands()[fading].color.a, 0.5f)) return false;
+    for (int tick = 0; tick < 9; ++tick) update();
+    draw();
+    if (FindText(list, "Swarmfall", 954, 95) >= 0 ||
+        FindText(list, "UNKNOWN", 954, 64) >= 0) return false;
+
+    update(PracticeCommand::BossNeedleCombo);
+    update(PracticeCommand::BossBoxer);
+    draw();
+    if (battle.GetBoss()->GetMode() != BossMode::Boxer ||
+        FindText(list, "ShatterSting", 954, 95) < 0) return false;
+    player.TriggerPracticeOffline();
+    update();
+    if (battle.GetBossAttackTransmission()) return false;
+
+    battle.Reset();
+    player.ResetCombatState();
+    update(PracticeCommand::BossSpawn);
+    for (int tick = 0; tick < 600 &&
+            battle.GetBoss()->GetMode() == BossMode::Entrance; ++tick) update();
+    update(PracticeCommand::BossNeedleCombo);
+    if (!battle.GetBossAttackTransmission()) return false;
+    const Vector3 core = battle.GetBoss()->GetPosition();
+    if (!battle.ApplyTargetDamage("target_boss_core", 1,
+            BattleAttackImpact{BattleAttackType::Ultimate, core,
+                {core.x, core.y, core.z + 1.0f}})) return false;
+    update();
+    if (!battle.GetBoss()->IsUltimateKnockedDown() ||
+        battle.GetBossAttackTransmission()) return false;
+    battle.Reset();
+    return !battle.GetBossAttackTransmission();
+}
 }
 
 int main() {
@@ -420,6 +502,8 @@ int main() {
         "Surviving a Needle finisher still shows shutdown and completes reboot");
     pass &= Check(VerifyOfflineBaseFailure(),
         "Base destroyed during shutdown shows Game Over");
+    pass &= Check(VerifyBossAttackTransmission(),
+        "Boss radio uses its trigger, sender and message rows, lifetime and interruption rules");
     pass &= Check(NextAimGuideMode(AimGuideMode::CrossAndCoverage) ==
             AimGuideMode::PunchTrajectory &&
         NextAimGuideMode(AimGuideMode::PunchTrajectory) ==

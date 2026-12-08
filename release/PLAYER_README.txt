@@ -1,6 +1,6 @@
 BiggerFISTs - Windows Public Beta
 =================================
-Build: beta.3 release candidate (Windows x64)
+Build: beta.4 release candidate (Windows x64)
 
 Run BiggerFISTsSDL.exe. Extract the whole ZIP before launching the game.
 Keep SDL3.dll, the configuration files, shaders, and assets beside the EXE.
@@ -21,7 +21,7 @@ Left/right mouse without Shift: charge and launch that arm's Rocket Punch
 Space: dodge                  Enter: start or retry
 Space/Enter: advance story    K: skip story
 V: change view                B: cycle radar display
-Tab: cycle aiming guide: fist trajectory, Rocket coverage, classic crosshair
+Tab: cycle aiming guide (crosshair + coverage, trajectory, coverage, classic)
 F11: toggle fullscreen        Esc: quit
 F10 on Title: turn play-data sharing on or off
 

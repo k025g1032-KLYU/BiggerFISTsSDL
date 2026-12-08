@@ -87,6 +87,7 @@ private:
     Clip bossSharpHit_;
     Clip bossRiser_;
     Clip battleExplosion_;
+    Clip radioBeep_;
     std::unordered_map<std::string, Clip> music_;
     std::unordered_map<std::string, Clip> tutorialVoices_;
     std::unordered_map<std::string, Clip> cues_;

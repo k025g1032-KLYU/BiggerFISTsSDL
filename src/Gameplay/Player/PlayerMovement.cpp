@@ -286,22 +286,10 @@ void PlayerMovement::Update(double deltaSeconds, float moveRight, float moveForw
         FirstPersonTuning::kBodyTurnSpeed * deltaTime);
 }
 
-void PlayerMovement::BeginTutorialDefenseFacing() {
-    defenseStartBodyYaw_ = bodyYaw_;
-    velocity_ = {};
-    previousPosition_ = position_;
-    previousBodyYaw_ = bodyYaw_;
-}
-
-void PlayerMovement::UpdateTutorialDefenseFacing(float progress) {
-    const float ratio = std::clamp(progress, 0.0f, 1.0f);
+void PlayerMovement::HoldTutorialDefensePosition() {
     previousPosition_ = position_;
     previousBodyYaw_ = bodyYaw_;
     velocity_ = {};
-    const float turn = std::remainder(-defenseStartBodyYaw_,
-        2.0f * std::numbers::pi_v<float>);
-    bodyYaw_ = std::remainder(defenseStartBodyYaw_ + turn * ratio,
-        2.0f * std::numbers::pi_v<float>);
 }
 
 void PlayerMovement::ResolveResearchInstituteCollision() {

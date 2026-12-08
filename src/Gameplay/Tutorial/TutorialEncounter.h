@@ -12,6 +12,12 @@ struct TutorialProjectileImpact {
     bool shieldAbsorbed = false;
 };
 
+struct TutorialDefenseShot {
+    Vector3 spawn{};
+    Vector3 target{};
+    bool directApproach = false;
+};
+
 class TutorialEncounter {
 public:
     explicit TutorialEncounter(BattleCombatConfig config = {}) : config_(config) {}
@@ -25,6 +31,12 @@ public:
     std::optional<TutorialProjectileImpact> ConsumeProjectileImpact();
 
     bool HasTrainingMissile() const { return missileActive_; }
+    std::optional<Vector3> GetTrainingMissileDirection() const {
+        return missileActive_ ? std::optional{missileDirection_} : std::nullopt;
+    }
+    const std::optional<TutorialDefenseShot>& GetDefenseShot() const {
+        return defenseShot_;
+    }
     int GetGeneratorMaximumHitPoints() const {
         return config_.enemy.generatorHitPoints;
     }
@@ -36,6 +48,7 @@ public:
     static constexpr float kDefenseRespawnDelay = 1.2f;
 
 private:
+    TutorialDefenseShot PlanDefenseShot(const FirstPersonGame& player) const;
     void RemoveTrainingMissile(FirstPersonGame& player);
     void SpawnTrainingMissile(FirstPersonGame& player);
     void MoveTrainingMissile(float seconds, FirstPersonGame& player);
@@ -46,6 +59,7 @@ private:
     float targetRespawnRemaining_ = kTargetRespawnDelay;
     float defenseSpawnRemaining_ = 0.0f;
     bool missileActive_ = false;
+    std::optional<TutorialDefenseShot> defenseShot_;
     std::optional<TutorialProjectileImpact> projectileImpact_;
     Vector3 missilePosition_{};
     Vector3 previousMissilePosition_{};

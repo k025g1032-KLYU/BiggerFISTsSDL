@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace {
@@ -123,28 +124,40 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
     }
     const bool wasSystemOffline = IsSystemOffline();
     events_ = {};
-    float defenseFacingRatio = 0.0f;
+    if (tutorialDefenseFacing_ && tutorialDefenseView_ != TutorialDefenseView::Manual &&
+        (tutorialDefenseFacingElapsed_ >= kTutorialDefenseTurnDuration ||
+            tutorialDefenseView_ == TutorialDefenseView::Returning)) {
+        const bool observationLook =
+            camera_.GetControlMode() == CameraControlMode::Observation &&
+            (mouseDeltaX != 0.0f || mouseDeltaY != 0.0f) &&
+            std::isfinite(mouseDeltaX) && std::isfinite(mouseDeltaY);
+        if (input.switchView.pressed || observationLook)
+            tutorialDefenseView_ = TutorialDefenseView::Manual;
+    }
+    previousTutorialDefenseCockpitOffset_ = tutorialDefenseCockpitOffset_;
+    const bool scriptedDefenseView =
+        tutorialDefenseFacing_ && tutorialDefenseView_ != TutorialDefenseView::Manual;
     if (tutorialDefenseFacing_) {
-        const float previousFacingElapsed = tutorialDefenseFacingElapsed_;
-        tutorialDefenseFacingElapsed_ = std::min(kTutorialDefenseTurnDuration,
-            tutorialDefenseFacingElapsed_ + static_cast<float>(deltaSeconds));
+        const float seconds = static_cast<float>(deltaSeconds);
+        const float change = tutorialDefenseView_ == TutorialDefenseView::Forward
+            ? seconds : -seconds;
+        tutorialDefenseFacingElapsed_ = std::clamp(
+            tutorialDefenseFacingElapsed_ + change, 0.0f, kTutorialDefenseTurnDuration);
         const float progress = tutorialDefenseFacingElapsed_ /
             kTutorialDefenseTurnDuration;
-        defenseFacingRatio = progress * progress * (3.0f - 2.0f * progress);
-        if (previousFacingElapsed < kTutorialDefenseTurnDuration) {
-            camera_.SetTutorialDefenseFacingProgress(defenseFacingRatio);
-        } else {
-            if (input.switchView.pressed)
-                camera_.ToggleObservationMode(player_.GetBodyYaw());
-            if (camera_.GetControlMode() == CameraControlMode::Observation)
-                camera_.UpdateLook(mouseDeltaX, mouseDeltaY);
-        }
-    } else {
+        const float eased = progress * progress * (3.0f - 2.0f * progress);
+        tutorialDefenseCockpitOffset_ = tutorialDefenseCockpitTurn_ * eased;
+        if (scriptedDefenseView)
+            camera_.SetTutorialDefenseFacingProgress(eased);
+    }
+    if (!scriptedDefenseView) {
         if (input.switchView.pressed)
             camera_.ToggleObservationMode(player_.GetBodyYaw());
-        camera_.UpdateLook(mouseDeltaX, mouseDeltaY);
+        if (!tutorialDefenseFacing_ ||
+            camera_.GetControlMode() == CameraControlMode::Observation)
+            camera_.UpdateLook(mouseDeltaX, mouseDeltaY);
+        camera_.UpdateControl(static_cast<float>(deltaSeconds), player_.GetBodyYaw());
     }
-    camera_.UpdateControl(static_cast<float>(deltaSeconds), player_.GetBodyYaw());
     const float armDeltaTime = static_cast<float>(std::min(
         deltaSeconds, static_cast<double>(maxArmDeltaTime_)));
     if (needleShutdownDelay_ > 0.0f) {
@@ -172,7 +185,7 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
         ultimateState_ == UltimateState::Returning ||
         ultimateState_ == UltimateState::Offline;
     if (tutorialDefenseFacing_) {
-        player_.UpdateTutorialDefenseFacing(defenseFacingRatio);
+        player_.HoldTutorialDefensePosition();
     } else {
         player_.Update(deltaSeconds, systemOffline ? 0.0f : input.moveX,
             systemOffline ? 0.0f : -input.moveY,
@@ -280,19 +293,50 @@ void FirstPersonGame::Update(double deltaSeconds, const GameInput& input,
     }
 }
 
-void FirstPersonGame::SetTutorialDefenseFacing(bool enabled) {
+void FirstPersonGame::SetTutorialDefenseFacing(bool enabled,
+    std::optional<Vector3> missileSpawn) {
     if (enabled == tutorialDefenseFacing_) return;
+    if (enabled) {
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        if (missileSpawn) {
+            Vector3 eye = player_.GetPosition();
+            eye.y += FirstPersonTuning::kEyeHeight;
+            const Vector3 towardMissile = SubtractVectors(*missileSpawn, eye);
+            yaw = std::atan2(towardMissile.x, towardMissile.z);
+            pitch = std::atan2(-towardMissile.y,
+                std::hypot(towardMissile.x, towardMissile.z));
+            tutorialDefenseCockpitTurn_ = std::remainder(yaw - player_.GetBodyYaw(),
+                2.0f * std::numbers::pi_v<float>);
+        }
+        camera_.BeginTutorialDefenseFacing(yaw, pitch);
+        player_.HoldTutorialDefensePosition();
+    } else if (tutorialDefenseView_ != TutorialDefenseView::Manual) {
+        camera_.SetTutorialDefenseFacingProgress(0.0f);
+    }
     tutorialDefenseFacing_ = enabled;
     tutorialDefenseFacingElapsed_ = 0.0f;
-    if (enabled) {
-        camera_.BeginTutorialDefenseFacing();
-        player_.BeginTutorialDefenseFacing();
-    }
+    tutorialDefenseView_ = TutorialDefenseView::Forward;
+    tutorialDefenseCockpitOffset_ = previousTutorialDefenseCockpitOffset_ = 0.0f;
+    if (!enabled) tutorialDefenseCockpitTurn_ = 0.0f;
+}
+
+float FirstPersonGame::GetCockpitYawForDraw(float interpolationAlpha) const {
+    return player_.GetBodyYaw() + std::lerp(previousTutorialDefenseCockpitOffset_,
+        tutorialDefenseCockpitOffset_, std::clamp(interpolationAlpha, 0.0f, 1.0f));
+}
+
+void FirstPersonGame::BeginTutorialDefenseViewReturn() {
+    if (tutorialDefenseFacing_ && tutorialDefenseView_ == TutorialDefenseView::Forward)
+        tutorialDefenseView_ = TutorialDefenseView::Returning;
 }
 
 void FirstPersonGame::ResetCombatState() {
     tutorialDefenseFacing_ = false;
     tutorialDefenseFacingElapsed_ = 0.0f;
+    tutorialDefenseView_ = TutorialDefenseView::Forward;
+    tutorialDefenseCockpitTurn_ = 0.0f;
+    tutorialDefenseCockpitOffset_ = previousTutorialDefenseCockpitOffset_ = 0.0f;
     player_.Reset({initialEyePosition_.x,
         initialEyePosition_.y - FirstPersonTuning::kEyeHeight,
         initialEyePosition_.z});

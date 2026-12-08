@@ -96,6 +96,7 @@ void CombatSession::Reset() {
     contactInertia_.clear();
     projectiles_.clear();
     boss_.reset();
+    bossTransmission_.reset();
     ultimateHitIds_.clear();
     bossAttackHits_.clear();
     feedbackEvents_.clear();
@@ -304,7 +305,33 @@ void CombatSession::TriggerBossNeedleComboTest() {
         return;
     default:
         boss_->BeginBehavior(BossMode::NeedleCombo);
+        if (boss_->GetMode() == BossMode::NeedleCombo)
+            feedbackEvents_.push_back(BattleFeedbackEvent::BossNeedleStarted);
         return;
+    }
+}
+
+void CombatSession::UpdateBossTransmission(float seconds) {
+    if (!boss_ || (!IsPractice() && phase_ != BattlePhase::Playing) ||
+        player_.IsSystemOffline() || boss_->IsUltimateKnockedDown() ||
+        boss_->GetMode() == BossMode::Defeating || boss_->IsDefeated()) {
+        bossTransmission_.reset();
+        return;
+    }
+    const auto opened = std::find_if(feedbackEvents_.rbegin(), feedbackEvents_.rend(),
+        [](BattleFeedbackEvent event) {
+            return event == BattleFeedbackEvent::BossNeedleStarted ||
+                event == BattleFeedbackEvent::BossBarrageReleased;
+        });
+    if (opened != feedbackEvents_.rend()) {
+        bossTransmission_ = BossAttackTransmission{
+            *opened == BattleFeedbackEvent::BossNeedleStarted
+                ? BossMode::NeedleCombo : BossMode::FullBarrage};
+        feedbackEvents_.push_back(BattleFeedbackEvent::BossTransmissionOpened);
+    } else if (bossTransmission_) {
+        bossTransmission_->elapsedSeconds += seconds;
+        if (bossTransmission_->elapsedSeconds >= BossAttackTransmission::kDurationSeconds)
+            bossTransmission_.reset();
     }
 }
 
@@ -359,6 +386,7 @@ void CombatSession::ApplyPracticeCommand(PracticeCommand command) {
         practicePattern_ = command;
         break;
     case PracticeCommand::BossSpawn:
+        bossTransmission_.reset();
         if (boss_) player_.RemoveTarget(kBossTargetId);
         boss_.emplace(config_.boss);
         boss_->SetBattlefieldMinimumZ(GetBattlefieldMinimumZ());
@@ -379,8 +407,11 @@ void CombatSession::ApplyPracticeCommand(PracticeCommand command) {
         TriggerBossNeedleComboTest();
         break;
     case PracticeCommand::BossFullBarrage:
-        if (boss_ && boss_->GetMode() != BossMode::Entrance)
+        if (boss_ && boss_->GetMode() != BossMode::Entrance) {
             boss_->BeginBehavior(BossMode::FullBarrage);
+            if (boss_->GetMode() == BossMode::FullBarrage)
+                feedbackEvents_.push_back(BattleFeedbackEvent::BossBarrageStarted);
+        }
         break;
     case PracticeCommand::BossSpreadBurst:
         if (boss_ && boss_->GetMode() != BossMode::Entrance)
@@ -700,9 +731,15 @@ void CombatSession::UpdateBoss(float seconds) {
     }
     if (boss_->DidBeginCrystalLaunchThisStep()) {
         feedbackEvents_.push_back(BattleFeedbackEvent::BossCrystalLaunched);
+        if (boss_->GetMode() == BossMode::FullBarrage &&
+            boss_->GetSpecialReleaseElapsed() == 0.0f)
+            feedbackEvents_.push_back(BattleFeedbackEvent::BossBarrageReleased);
     }
     if (boss_->DidBeginChargeThisStep()) {
         feedbackEvents_.push_back(BattleFeedbackEvent::BossChargeLaunched);
+    }
+    if (boss_->DidBeginNeedleDashThisStep()) {
+        feedbackEvents_.push_back(BattleFeedbackEvent::BossNeedleDashLaunched);
     }
     if (boss_->DidBeginStrikeThisStep()) {
         feedbackEvents_.push_back(BattleFeedbackEvent::BossStriking);
@@ -1784,6 +1821,7 @@ void CombatSession::Update(float seconds, const GameInput& input,
         ResolveChargeImpacts();
         ResolveUnitBodies(seconds);
         ProcessPlayerHitVisuals();
+        UpdateBossTransmission(seconds);
         return;
     }
     if (phase_ == BattlePhase::GameOver && input.battleStart.pressed) {
@@ -1844,4 +1882,5 @@ void CombatSession::Update(float seconds, const GameInput& input,
             : enemies_.empty() && projectiles_.empty())) {
         phase_ = BattlePhase::Clear;
     }
+    UpdateBossTransmission(seconds);
 }

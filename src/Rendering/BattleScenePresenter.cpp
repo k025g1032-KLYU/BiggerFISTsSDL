@@ -218,9 +218,9 @@ void FirstPersonScenePresenter::SyncCockpit(const FirstPersonGame& game,
         game.GetPlayer().GetPreviousPosition(),
         game.GetPlayer().GetPosition(), interpolationAlpha_);
     const Vector3 offset = prototype->position;
-    const float bodyYaw = game.GetPlayer().GetBodyYaw();
-    const float cosine = std::cos(bodyYaw);
-    const float sine = std::sin(bodyYaw);
+    const float cockpitYaw = game.GetCockpitYawForDraw(interpolationAlpha_);
+    const float cosine = std::cos(cockpitYaw);
+    const float sine = std::sin(cockpitYaw);
     cockpit.position = {
         player.x + offset.x * cosine + offset.z * sine,
         player.y + FirstPersonTuning::kEyeHeight - mountSink + offset.y,
@@ -231,7 +231,7 @@ void FirstPersonScenePresenter::SyncCockpit(const FirstPersonGame& game,
     cockpit.lightingMode = ModelLightingMode::CockpitInterior;
     cockpit.renderLayer = ModelRenderLayer::FirstPerson;
     cockpit.initialXDegrees = 0.0f;
-    cockpit.initialYDegrees += bodyYaw * kDegreesPerRadian;
+    cockpit.initialYDegrees += cockpitYaw * kDegreesPerRadian;
     cockpit.initialZDegrees = 0.0f;
     scene_.models.push_back(std::move(cockpit));
 }
@@ -251,7 +251,8 @@ void FirstPersonScenePresenter::SetCombatThirdPerson(
 }
 
 void FirstPersonScenePresenter::SyncTutorial(const FirstPersonGame& game,
-    const BattleAssetCatalog& assets, bool showTargets) {
+    const BattleAssetCatalog& assets, bool showTargets,
+    std::optional<Vector3> missileDirection) {
     std::erase_if(scene_.models, [](const ModelInstance& model) {
         return model.id.starts_with("tutorial_") || model.id.starts_with("battle_");
     });
@@ -267,37 +268,35 @@ void FirstPersonScenePresenter::SyncTutorial(const FirstPersonGame& game,
     for (const FirstPersonTarget& target : game.GetTargets()) {
         if (target.hitPoints <= 0) continue;
         const bool missile = target.id == "target_tutorial_missile";
-        if (!missile && !showTargets) continue;
+        if (missile ? !missileDirection : !showTargets) continue;
         const ModelInstance* prototype = assets.Find("tutorial_target");
         if (!prototype) continue;
         ModelInstance instance = *prototype;
         instance.id = "tutorial_" + target.id;
         instance.position = Add(target.position, prototype->position);
         instance.scale = missile ? target.radius / 1.25f : 1.0f;
-        scene_.models.push_back(std::move(instance));
         if (missile) {
+            const Vector3& travel = *missileDirection;
+            // The red face of Target points along local -Z. The flame tip is +Y.
+            const float yaw = std::atan2(-travel.x, -travel.z);
+            const float pitch = std::atan2(travel.y, std::hypot(travel.x, travel.z));
+            Rotate(instance, {pitch, yaw, 0.0f});
             const ModelInstance* flamePrototype = assets.Find("flame");
-            if (!flamePrototype) continue;
-            const Vector3 movement{
-                target.position.x - target.previousPosition.x,
-                0.0f, target.position.z - target.previousPosition.z};
-            const float length = std::hypot(movement.x, movement.z);
-            const Vector3 tailDirection = length > 0.00001f
-                ? Vector3{-movement.x / length, 0.0f,
-                    -movement.z / length} : Vector3{0.0f, 0.0f, 1.0f};
-            ModelInstance flame = *flamePrototype;
-            flame.id = "tutorial_missile_tail";
-            flame.position = Add(target.position, {
-                tailDirection.x * (target.radius + 0.213f),
-                0.0f,
-                tailDirection.z * (target.radius + 0.213f)});
-            flame.scaleAxes = {0.12f, 0.213f, 0.12f};
-            flame.transparent = false;
-            flame.renderLayer = ModelRenderLayer::World;
-            Rotate(flame, {std::numbers::pi_v<float> * 0.5f,
-                std::atan2(tailDirection.x, tailDirection.z), 0.0f});
-            scene_.models.push_back(std::move(flame));
+            if (flamePrototype) {
+                constexpr float flameLength = 0.213f;
+                const float tailOffset = target.radius + flameLength;
+                ModelInstance flame = *flamePrototype;
+                flame.id = "tutorial_missile_tail";
+                flame.position = SubtractVectors(instance.position,
+                    {travel.x * tailOffset, travel.y * tailOffset, travel.z * tailOffset});
+                flame.scaleAxes = {0.12f, flameLength, 0.12f};
+                flame.transparent = false;
+                flame.renderLayer = ModelRenderLayer::World;
+                Rotate(flame, {std::numbers::pi_v<float> * 0.5f + pitch, yaw, 0.0f});
+                scene_.models.push_back(std::move(flame));
+            }
         }
+        scene_.models.push_back(std::move(instance));
     }
 }
 
@@ -648,6 +647,25 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
                 interpolationAlpha};
         const BossVisualPose pose = boss->GetInterpolatedVisualPose(
             interpolationAlpha);
+        if (battle.IsPractice() || battle.GetPhase() == BattlePhase::Playing) {
+            const auto ring = boss->GetBarrageRing();
+            const ModelInstance* prototype = assets.Find("boss_charge_ring");
+            if (ring && prototype) {
+                ModelInstance model = *prototype;
+                model.id = "battle_boss_barrage_ring";
+                model.position = position;
+                model.scale = ring->radius;
+                model.colorTint = {0.52f, 0.025f, 0.72f};
+                model.opacity = ring->opacity;
+                const Vector3 towardCamera = SubtractVectors(scene_.cameraPosition, position);
+                Rotate(model, {-std::atan2(towardCamera.y,
+                    std::hypot(towardCamera.x, towardCamera.z)),
+                    std::atan2(towardCamera.x, towardCamera.z), 0.0f});
+                model.lightingMode = ModelLightingMode::Unlit;
+                model.renderLayer = ModelRenderLayer::TransparentBackground;
+                scene_.models.push_back(std::move(model));
+            }
+        }
         ModelInstance root;
         root.position = position;
         root.initialXDegrees = 0.0f;
@@ -676,9 +694,11 @@ void FirstPersonScenePresenter::SyncBattle(const CombatSession& battle,
                 ? rootWorld : MultiplyMatrices(
                     MakeRotationZMatrix(pose.spreadSpin), rootWorld);
             for (std::size_t index = 0; index < keys.size(); ++index) {
+                const float charge = pose.needleCharge[index];
                 add(std::string(names[index]), keys[index],
                     pose.cones[index].translation, 1.0f,
-                    {1.0f, 1.0f, 1.0f});
+                    {1.0f, std::lerp(1.0f, 0.05f, charge),
+                        std::lerp(1.0f, 0.08f, charge)});
                 if (ModelInstance* cone = FindModelById(scene_,
                         "battle_" + std::string(names[index]))) {
                     const Vector3& angle = pose.cones[index].rotation;

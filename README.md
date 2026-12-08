@@ -2,7 +2,7 @@
 
 這是將原本 Windows PC 遊戲移出 KamataEngine 的獨立 SDL3 專案。`BiggerFISTsSDL` **無參數啟動會進入 Title**，可依序遊玩 Tutorial、Day1、Day2、Boss 與 Ending。`--first-person-preview`、`--battle-preview=...`、`--scene-preview` 等參數保留作開發驗證；`MultiModelPreview` 與 `GpuTriangle` 是獨立範例。原版專案與 `vendor/SDL` 保持不動。
 
-公開測試版的玩家操作與需求見 [發布包說明](release/PLAYER_README.txt)。打包命令是 `& '.\release\PackageRelease.ps1'`；產物放在 `dist/`，不直接上傳 `build/Release`。上架前先閱讀 [發布權利查核](release/ASSET_RIGHTS.md)與 [驗收紀錄](release/RELEASE_CHECKLIST.md)。本文件後面的逐步教學保留各移植階段的歷史內容，部分預覽操作及當時限制已不代表目前主程式。
+公開測試版的玩家操作與需求見 [發布包說明](release/PLAYER_README.txt)。beta.4 使用獨立的 `build/beta4`，以 `-DBIGGERFISTS_BUILD_LABEL:STRING=beta.4` 設定 CMake 並編譯 Release。打包命令為 `& '.\release\PackageRelease.ps1' -Version beta.4 -BuildDirectory '.\build\beta4\Release'`，產物位於 `dist/`。上架前閱讀 [發布權利查核](release/ASSET_RIGHTS.md)、[驗收紀錄](release/RELEASE_CHECKLIST.md)與 [itch.io 上傳指引](release/UPLOAD_GUIDE.md)。本文件後面的逐步教學保留各移植階段的歷史內容，部分預覽操作及當時限制已不代表目前主程式。
 
 第一人稱戰鬥預覽以固定每秒 60 次更新玩法，渲染仍依實際幀率執行；目前尚未加入畫面插值。起始提交、功能清單與驗收紀錄見 [移植基準](docs/migration-baseline.md)。
 

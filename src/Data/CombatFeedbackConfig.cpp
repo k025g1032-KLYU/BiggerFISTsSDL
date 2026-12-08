@@ -37,6 +37,7 @@ constexpr std::array cueNames{
     "bossNeedle", "bossBarrage",
     "cockpitStart", "systemOffline", "engineLoop", "footstep",
     "projectileExplosion"};
+constexpr std::array optionalCueNames{"bossNeedleWarning", "bossBarrageWarning"};
 
 std::string ToUtf8(const std::filesystem::path& path) {
     const std::u8string value = path.u8string();
@@ -88,8 +89,9 @@ bool LoadCombatFeedbackConfig(const std::filesystem::path& path,
             std::string gainText;
             float gain = 0.0f;
             if (!(fields >> name >> wav >> gainText) || (fields >> extra) ||
-                std::find(cueNames.begin(), cueNames.end(), name) ==
-                    cueNames.end() ||
+                (std::find(cueNames.begin(), cueNames.end(), name) == cueNames.end() &&
+                    std::find(optionalCueNames.begin(), optionalCueNames.end(), name) ==
+                        optionalCueNames.end()) ||
                 !ValidWavName(wav) || !ParseNumber(gainText, gain) ||
                 !std::isfinite(gain) || gain < 0.0f || gain > 2.0f ||
                 !parsed.cues.emplace(name, SoundCueConfig{wav, gain}).second) {

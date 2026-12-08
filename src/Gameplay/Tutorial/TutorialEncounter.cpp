@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,10 +15,9 @@ namespace {
 constexpr std::string_view kTrainingMissileId = "target_tutorial_missile";
 constexpr float kTargetRadius = 1.25f;
 constexpr float kTrainingMissileDistance = 18.0f;
-constexpr float kTrainingMinimumFlightDistance = 6.0f;
+constexpr float kTrainingDirectionClearance = 8.0f;
+constexpr float kTrainingAlternateDistance = 12.0f;
 constexpr float kTrainingWallClearance = 0.1f;
-constexpr float kBattlefieldMinimumZ = -16.0f;
-constexpr float kBattlefieldMaximumZ = 42.0f;
 
 constexpr std::array<Vector3, 6> kTargetPositions{{
     {-4.0f, 0.0f, 8.0f},
@@ -38,6 +38,7 @@ void TutorialEncounter::Start(FirstPersonGame& player) {
 
 void TutorialEncounter::ResetTargets(FirstPersonGame& player) {
     projectileImpact_.reset();
+    defenseShot_.reset();
     std::vector<std::string> oldIds;
     for (const FirstPersonTarget& target : player.GetTargets()) {
         if (target.id.starts_with("target_tutorial_")) oldIds.push_back(target.id);
@@ -55,6 +56,8 @@ void TutorialEncounter::ResetTargets(FirstPersonGame& player) {
 
 void TutorialEncounter::EnterStep(TutorialStep step, FirstPersonGame& player) {
     if (step == step_) return;
+    if (step_ == TutorialStep::Defense)
+        defenseShot_.reset();
     step_ = step;
     if (step == TutorialStep::Punch || step == TutorialStep::RocketPunch ||
         step == TutorialStep::Complete) {
@@ -64,6 +67,7 @@ void TutorialEncounter::EnterStep(TutorialStep step, FirstPersonGame& player) {
         projectileImpact_.reset();
         RemoveTrainingMissile(player);
         defenseSpawnRemaining_ = kDefenseInitialDelay;
+        defenseShot_ = PlanDefenseShot(player);
     } else if (step == TutorialStep::Dodge) {
         projectileImpact_.reset();
         RemoveTrainingMissile(player);
@@ -114,35 +118,56 @@ void TutorialEncounter::UpdateBeforePlayer(float seconds,
     }
 }
 
-void TutorialEncounter::SpawnTrainingMissile(FirstPersonGame& player) {
-    missileTargetPosition_ = player.GetPlayer().GetPosition();
-    missileTargetPosition_.y += FirstPersonTuning::kPlayerColliderCenterHeight;
-    missilePosition_ = missileTargetPosition_;
-    missilePosition_.z = std::min(missilePosition_.z + kTrainingMissileDistance,
-        FirstPersonTuning::kBattlefieldMaximumZ -
-        config_.projectile.missileRadius - kTrainingWallClearance);
-    const float forwardDistance = missilePosition_.z - missileTargetPosition_.z;
-    const bool useDirectApproach = forwardDistance < kTrainingMinimumFlightDistance;
-    if (useDirectApproach) {
-        const float sideDistance = std::sqrt(std::max(0.0f,
-            kTrainingMinimumFlightDistance * kTrainingMinimumFlightDistance -
-            forwardDistance * forwardDistance));
-        missilePosition_.x += missileTargetPosition_.x >= 0.0f
-            ? -sideDistance : sideDistance;
-    }
-    missilePosition_.y = std::clamp(missilePosition_.y,
-        config_.enemy.combatHeightMinimum,
+TutorialDefenseShot TutorialEncounter::PlanDefenseShot(
+    const FirstPersonGame& player) const {
+    TutorialDefenseShot shot;
+    shot.target = player.GetPlayer().GetPosition();
+    shot.target.y += FirstPersonTuning::kPlayerColliderCenterHeight;
+    shot.spawn = shot.target;
+    shot.spawn.y = std::clamp(shot.spawn.y, config_.enemy.combatHeightMinimum,
         config_.enemy.combatHeightMaximum);
+    const float wallInset = config_.projectile.missileRadius + kTrainingWallClearance;
+    const float forward = FirstPersonTuning::kBattlefieldMaximumZ - wallInset -
+        shot.target.z;
+    if (forward >= kTrainingDirectionClearance) {
+        shot.spawn.z += std::min(forward, kTrainingMissileDistance);
+        return shot;
+    }
+
+    shot.directApproach = true;
+    // From the eye line, the approaching missile stays above the dashboard
+    // longer while still descending to the player's actual shield hitbox.
+    shot.spawn.y = player.GetPlayer().GetPosition().y + FirstPersonTuning::kEyeHeight;
+    const float left = shot.target.x -
+        (FirstPersonTuning::kBattlefieldMinimumX + wallInset);
+    const float right = FirstPersonTuning::kBattlefieldMaximumX - wallInset -
+        shot.target.x;
+    constexpr float halfPi = std::numbers::pi_v<float> / 2.0f;
+    constexpr float equalTolerance = 0.0001f;
+    bool fromLeft = left > right;
+    if (std::abs(left - right) <= equalTolerance) {
+        const float yaw = player.GetCamera().GetYaw();
+        const float leftTurn = std::abs(std::remainder(-halfPi - yaw, 4.0f * halfPi));
+        const float rightTurn = std::abs(std::remainder(halfPi - yaw, 4.0f * halfPi));
+        fromLeft = leftTurn + equalTolerance < rightTurn;
+    }
+    shot.spawn.x += fromLeft ? -std::min(left, kTrainingAlternateDistance)
+        : std::min(right, kTrainingAlternateDistance);
+    return shot;
+}
+
+void TutorialEncounter::SpawnTrainingMissile(FirstPersonGame& player) {
+    if (!defenseShot_) return;
+    missileTargetPosition_ = defenseShot_->target;
+    missilePosition_ = defenseShot_->spawn;
     previousMissilePosition_ = missilePosition_;
-    missileDirection_ = useDirectApproach
-        ? Vector3{(missileTargetPosition_.x - missilePosition_.x) /
-                kTrainingMinimumFlightDistance, 0.0f,
-            (missileTargetPosition_.z - missilePosition_.z) /
-                kTrainingMinimumFlightDistance}
-        : Vector3{0.0f, 0.0f, -1.0f};
+    missileDirection_ = {0.0f, 0.0f, -1.0f};
+    if (defenseShot_->directApproach)
+        TryNormalizeVector(SubtractVectors(missileTargetPosition_, missilePosition_),
+            missileDirection_);
     missileTurnStartDirection_ = missileDirection_;
     missileTurnElapsed_ = 0.0f;
-    missileFlightState_ = useDirectApproach
+    missileFlightState_ = defenseShot_->directApproach
         ? MissileFlightState::DirectApproach : MissileFlightState::Outbound;
     missileActive_ = player.SpawnTarget({std::string(kTrainingMissileId),
         missilePosition_, 1, {}, false, config_.projectile.missileRadius,
@@ -181,6 +206,8 @@ void TutorialEncounter::MoveTrainingMissile(float seconds,
         if (ratio >= 1.0f) missileFlightState_ = MissileFlightState::BaseRun;
     }
     missilePosition_.x += missileDirection_.x *
+        config_.projectile.missileSpeed * seconds;
+    missilePosition_.y += missileDirection_.y *
         config_.projectile.missileSpeed * seconds;
     missilePosition_.z += missileDirection_.z *
         config_.projectile.missileSpeed * seconds;
@@ -225,8 +252,10 @@ bool TutorialEncounter::ResolveAfterPlayer(FirstPersonGame& player) {
         RemoveTrainingMissile(player);
         return true;
     }
-    if (missilePosition_.z < kBattlefieldMinimumZ - 2.0f ||
-        missilePosition_.z > kBattlefieldMaximumZ + 2.0f) {
+    if (missilePosition_.z < FirstPersonTuning::kBattlefieldMinimumZ - 2.0f ||
+        missilePosition_.z > FirstPersonTuning::kBattlefieldMaximumZ + 2.0f ||
+        missilePosition_.x < FirstPersonTuning::kBattlefieldMinimumX - 2.0f ||
+        missilePosition_.x > FirstPersonTuning::kBattlefieldMaximumX + 2.0f) {
         RemoveTrainingMissile(player);
     }
     return false;
