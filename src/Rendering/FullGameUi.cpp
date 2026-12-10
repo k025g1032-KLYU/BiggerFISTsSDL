@@ -30,6 +30,7 @@ constexpr UiColor kArmIdle{0.42f, 0.52f, 0.60f, 0.95f};
 constexpr UiColor kArmCharging{1.0f, 0.82f, 0.20f, 0.98f};
 constexpr UiColor kArmReady{0.26f, 1.0f, 0.50f, 0.98f};
 constexpr UiColor kArmDeployed{1.0f, 0.34f, 0.12f, 0.98f};
+constexpr float kHudLabelScale = 1.3f;
 
 float CenteredTextX(std::string_view text, float scale) {
     return 640.0f - static_cast<float>(text.size()) * 9.0f * scale * 0.5f;
@@ -217,8 +218,10 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             : defaults.baseHitPoints;
         std::snprintf(line, sizeof(line), "%d / %d", shield + core,
             shieldMaximum + coreMaximum);
-        list.Text("BASE HP", CenteredTextX("BASE HP", 1.2f), 12, 1.2f);
-        list.Text(line, CenteredTextX(line, 1.2f), 38, 1.2f);
+        list.Text("BASE HP", CenteredTextX("BASE HP", kHudLabelScale),
+            12, kHudLabelScale, {}, UiTextStyle::OutlinedBold);
+        list.Text(line, CenteredTextX(line, 1.2f), 38, 1.2f, {},
+            UiTextStyle::Outlined);
         const int filledShield = shield > 0 ? std::clamp(
             static_cast<int>(std::ceil(static_cast<float>(shield) * 14.0f /
                 std::max(1, shieldMaximum))), 0, 14) : 0;
@@ -233,7 +236,7 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             std::fmod(elapsedSeconds, 1.0) < 0.65) {
             list.Rectangle(580, 59, 120, 21, {0.0f, 0.0f, 0.0f, 0.55f});
             list.Text("BASE EXPOSED", CenteredTextX("BASE EXPOSED", 1.0f),
-                61, 1.0f, kRed);
+                61, 1.0f, kRed, UiTextStyle::Outlined);
         }
         animate(TutorialHudGroup::Base, groupStart);
     }
@@ -245,8 +248,8 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             std::max(1, vitality.GetMaximumHitPoints());
         std::snprintf(line, sizeof(line), "%03d",
             static_cast<int>(std::round(ratio * 100.0f)));
-        list.Text("ARMOR", 44, 628, 1.2f);
-        list.Text(line, 122, 628, 1.2f);
+        list.Text("ARMOR", 44, 628, kHudLabelScale, {}, UiTextStyle::OutlinedBold);
+        list.Text(line, 122, 628, 1.2f, {}, UiTextStyle::Outlined);
         Segments(list, 164, 634, 10,
             static_cast<int>(std::round(ratio * 10.0f)), 13,
             {0.78f, 0.93f, 1.0f, 0.95f},
@@ -260,17 +263,17 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             ? UiColor{0.36f, 0.88f, 1.0f, 0.95f}
             : layers >= 2 ? UiColor{1.0f, 0.82f, 0.25f, 0.95f}
             : UiColor{1.0f, 0.26f, 0.20f, 0.95f};
-        list.Text("SHIELD", 44, 588, 1.2f);
+        list.Text("SHIELD", 44, 588, kHudLabelScale, {}, UiTextStyle::OutlinedBold);
         Segments(list, 132, 593, 3,
             layers, 34, shieldColor,
             {0.20f, 0.38f, 0.48f, 0.80f}, 5.0f);
         const bool full = player.GetVitality().GetShieldLayers() >=
             player.GetVitality().GetMaximumShieldLayers();
-        if (full) list.Text("FULL", 280, 588, 1.2f);
+        if (full) list.Text("FULL", 280, 588, 1.2f, {}, UiTextStyle::Outlined);
         else {
             std::snprintf(line, sizeof(line), "%d%%", static_cast<int>(
                 std::round(player.GetVitality().GetShieldRechargeRatio() * 100.0f)));
-            list.Text(line, 280, 588, 1.2f);
+            list.Text(line, 280, 588, 1.2f, {}, UiTextStyle::Outlined);
         }
         list.Rectangle(132, 613, 189, 6, {0.20f, 0.38f, 0.48f, 0.8f});
         list.Rectangle(132, 613, 189 * (full ? 1.0f :
@@ -282,9 +285,9 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
     if (leftArm || rightArm) {
         if (leftArm) {
             const std::size_t groupStart = list.GetCommands().size();
-            list.Text("L ARM", 450, 570, 1.3f);
+            list.Text("L ARM", 450, 570, kHudLabelScale, {}, UiTextStyle::OutlinedBold);
             list.Text(ArmStatus(player.GetLeftArm().GetState()),
-                450, 598, 1.3f);
+                450, 598, 1.3f, {}, UiTextStyle::Outlined);
             list.RotatedRectangle(430, 608, 14, 14, 0.7853982f,
                 {0.02f, 0.05f, 0.08f, 0.92f});
             list.RotatedRectangle(430, 608, 8, 8, 0.7853982f,
@@ -293,9 +296,9 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
         }
         if (rightArm) {
             const std::size_t groupStart = list.GetCommands().size();
-            list.Text("R ARM", 790, 570, 1.3f);
+            list.Text("R ARM", 790, 570, kHudLabelScale, {}, UiTextStyle::OutlinedBold);
             list.Text(ArmStatus(player.GetRightArm().GetState()),
-                790, 598, 1.3f);
+                790, 598, 1.3f, {}, UiTextStyle::Outlined);
             list.RotatedRectangle(770, 608, 14, 14, 0.7853982f,
                 {0.02f, 0.05f, 0.08f, 0.92f});
             list.RotatedRectangle(770, 608, 8, 8, 0.7853982f,
@@ -306,8 +309,9 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
     if (dodge) {
         const std::size_t groupStart = list.GetCommands().size();
         const bool ready = player.GetPlayer().IsDodgeReady();
-        list.Text("DODGE", 610, 610, 1.3f);
-        list.Text(ready ? "READY" : "RECHARGING", 610, 638, 1.3f);
+        list.Text("DODGE", 610, 610, kHudLabelScale, {}, UiTextStyle::OutlinedBold);
+        list.Text(ready ? "READY" : "RECHARGING", 610, 638, 1.3f, {},
+            UiTextStyle::Outlined);
         list.RotatedRectangle(590, 648, 14, 14, 0.7853982f,
             {0.02f, 0.05f, 0.08f, 0.92f});
         list.RotatedRectangle(590, 648, 8, 8, 0.7853982f,
@@ -319,23 +323,24 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
             if (!combatDataVisible) {
                 std::snprintf(line, sizeof(line), "BOSS CORE %02d / %02d",
                     boss->GetHitPoints(), boss->GetMaximumHitPoints());
-                list.Text(line, 520, 96, 1.1f);
+                list.Text(line, 520, 96, 1.1f, {}, UiTextStyle::Outlined);
             }
         }
     }
     if (showBattleStatus && battle && !battle->IsPractice()) {
         if (battle->GetPhase() == BattlePhase::Ready) {
             list.Text("READY - PRESS ENTER / GAMEPAD START TO START",
-                405, 300, 1.5f);
+                405, 300, 1.5f, {}, UiTextStyle::Outlined);
         } else if (battle->GetPhase() == BattlePhase::Countdown) {
             std::snprintf(line, sizeof(line), "%d", std::clamp(
                 static_cast<int>(std::ceil(battle->GetCountdownRemaining())), 1, 3));
-            list.Text(line, 620, 280, 3.0f);
+            list.Text(line, 620, 280, 3.0f, {}, UiTextStyle::Outlined);
         } else if (battle->GetPhase() == BattlePhase::Clear) {
-            list.Text("MISSION CLEAR", 500, 270, 2.5f);
+            list.Text("MISSION CLEAR", 500, 270, 2.5f, {}, UiTextStyle::Outlined);
         } else if (battle->GetPhase() == BattlePhase::GameOver) {
-            list.Text("MISSION FAILED", 485, 270, 2.5f);
-            list.Text("ENTER / START TO RETRY", 475, 326, 1.25f);
+            list.Text("MISSION FAILED", 485, 270, 2.5f, {}, UiTextStyle::Outlined);
+            list.Text("ENTER / START TO RETRY", 475, 326, 1.25f, {},
+                UiTextStyle::Outlined);
         }
     }
     if (showBattleStatus && battle &&
@@ -344,9 +349,11 @@ void DrawHud(UiDrawList& list, const FirstPersonGame& player,
         list.Rectangle(493, 176, 294, 94,
             {0.02f, 0.03f, 0.05f, 0.45f});
         list.Text("SHIELD FAILURE",
-            CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f, kRed);
+            CenteredTextX("SHIELD FAILURE", 1.8f), 190, 1.8f, kRed,
+            UiTextStyle::Warning);
         list.Text("BASE EXPOSED",
-            CenteredTextX("BASE EXPOSED", 1.8f), 226, 1.8f, kRed);
+            CenteredTextX("BASE EXPOSED", 1.8f), 226, 1.8f, kRed,
+            UiTextStyle::Warning);
     }
 }
 

@@ -32,7 +32,8 @@ void UiDrawList::ImageFrame(std::string_view name, float x, float y,
     commands_.back().placement = placement_;
 }
 
-void UiDrawList::Text(std::string_view value, float x, float y, float scale, UiColor color) {
+void UiDrawList::Text(std::string_view value, float x, float y, float scale,
+    UiColor color, UiTextStyle style) {
     const float glyphWidth = 9.0f * scale;
     const float glyphHeight = 18.0f * scale;
     const auto appendGlyphs = [&](float startX, float startY, UiColor tint) {
@@ -56,10 +57,11 @@ void UiDrawList::Text(std::string_view value, float x, float y, float scale, UiC
                 row * 18.0f / 128.0f, 9.0f / 128.0f, 18.0f / 128.0f,
                 tint, false});
             commands_.back().placement = placement_;
+            commands_.back().textStyle = style;
             glyphX += glyphWidth;
         }
     };
-    if (textShadowEnabled_)
+    if (textShadowEnabled_ && style == UiTextStyle::Default)
         appendGlyphs(x + 1.0f, y + 1.0f,
             {0.02f, 0.03f, 0.04f, color.a * 0.78f});
     appendGlyphs(x, y, color);

@@ -145,9 +145,31 @@ bool UiRenderer::Draw(SDL_GPUCommandBuffer* commands, SDL_GPUTexture* backbuffer
             right = std::round(right);
             bottom = std::round(bottom);
         }
+        float u = command.u;
+        float v = command.v;
+        float uSize = command.uSize;
+        float vSize = command.vSize;
+        float outlineWidth = 0.0f;
+        float strokeWeight = 0.0f;
+        if (isFont && command.textStyle != UiTextStyle::Default &&
+            right > left && bottom > top) {
+            outlineWidth = command.textStyle == UiTextStyle::Warning ? 2.0f : 1.0f;
+            strokeWeight = command.textStyle == UiTextStyle::OutlinedBold ? 0.35f : 0.0f;
+            const float padding = std::ceil(outlineWidth + strokeWeight);
+            const float uPadding = padding * uSize / (right - left);
+            const float vPadding = padding * vSize / (bottom - top);
+            left -= padding;
+            top -= padding;
+            right += padding;
+            bottom += padding;
+            u -= uPadding;
+            v -= vPadding;
+            uSize += 2.0f * uPadding;
+            vSize += 2.0f * vPadding;
+        }
         const float uniform[12]{
             left, top, right - left, bottom - top,
-            command.u, command.v, command.uSize, command.vSize,
+            u, v, uSize, vSize,
             static_cast<float>(width), static_cast<float>(height),
             command.rotationRadians, 0.0f
         };
@@ -157,7 +179,7 @@ bool UiRenderer::Draw(SDL_GPUCommandBuffer* commands, SDL_GPUTexture* backbuffer
             command.u + halfTexel, command.v + halfTexel,
             command.u + command.uSize - halfTexel,
             command.v + command.vSize - halfTexel,
-            isFont ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f
+            isFont ? 1.0f : 0.0f, outlineWidth, strokeWeight, 0.0f
         };
         SDL_PushGPUVertexUniformData(commands, 0, uniform, sizeof(uniform));
         SDL_PushGPUFragmentUniformData(commands, 0,

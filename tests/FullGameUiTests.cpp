@@ -1499,7 +1499,7 @@ int main() {
     radarCockpit.SetEmergency(true, 3.0f);
     BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
         radarCockpit, false, radarScene, radarList);
-    pass &= Check(FindText(radarList, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0 &&
+    pass &= Check(FindText(radarList, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) < 0 &&
         FindText(radarList, "F4: SKIP PHASE", 1040, 18) < 0 &&
         !HasRightRadar(radarList) &&
         CountRingSegments(radarList, 640.0f, 360.0f,
@@ -1508,7 +1508,7 @@ int main() {
     radarCockpit.SetEmergency(false, 0.0f);
     BuildFullGameUi(radarFlow, nullptr, &readyRadar, radarPlayer, 0.0,
         radarCockpit, false, radarScene, radarList);
-    pass &= Check(FindText(radarList, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
+    pass &= Check(FindText(radarList, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) >= 0 &&
         HasRightRadar(radarList),
         "Completing the reboot restores the gameplay HUD");
     radarCockpit.Start(CockpitMode::FullStartup);
@@ -1616,6 +1616,16 @@ int main() {
     glyphs.Text("A", 10.0f, 20.0f);
     pass &= Check(glyphs.GetCommands().size() == 1,
         "Clearing a draw list resets the optional text shadow");
+    glyphs.Clear();
+    glyphs.SetTextShadowEnabled(true);
+    glyphs.Text("08R", 10.0f, 20.0f, 1.3f, {1.0f, 1.0f, 1.0f, 0.5f},
+        UiTextStyle::OutlinedBold);
+    const auto& outlinedGlyphs = glyphs.GetCommands();
+    pass &= Check(outlinedGlyphs.size() == 3 &&
+        outlinedGlyphs[0].textStyle == UiTextStyle::OutlinedBold &&
+        Near(outlinedGlyphs[0].color.a, 0.5f) &&
+        Near(outlinedGlyphs[1].x - outlinedGlyphs[0].x, 11.7f),
+        "Outlined glyphs retain opacity and advance and replace the shadow pass");
 
     BuildFullGameUi(flow, nullptr, nullptr, player, 0.25, cockpit,
         false, scene, list);
@@ -1688,16 +1698,18 @@ int main() {
     BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
         false, scene, list);
     const int overlay = FindRectangle(list, 0, 0, 1280, 720, 0.75f);
-    const int base = FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f);
+    const int base = FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f);
     pass &= Check(overlay >= 0 && base > overlay,
         "Startup blackout is drawn before the enabled HUD");
-    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP") + 1, 13, 1.2f) >= 0 &&
+    pass &= Check(base >= 0 &&
+        list.GetCommands()[base].textStyle == UiTextStyle::OutlinedBold &&
+        FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f) + 1, 13, 1.3f) < 0 &&
         FindText(list, cockpit.GetTitle(), 461, 153, 1.2f) >= 0,
-        "Startup checks and HUD labels use the shared text shadow");
+        "Startup checks use a shadow while the Base HUD uses an outline");
     pass &= Check(list.GetCommands()[overlay].placement ==
         UiPlacement::FullViewport,
         "Cockpit blackout covers the entire output viewport");
-    pass &= Check(FindText(list, "ARMOR", 44, 628, 1.2f) < 0,
+    pass &= Check(FindText(list, "ARMOR", 44, 628, 1.3f) < 0,
         "Tutorial HUD visibility overrides startup line count");
     pass &= Check(FindText(list, "K / START: SKIP TUTORIAL", 1020, 690, 1.0f) < 0,
         "Tutorial skip prompt stays hidden during startup");
@@ -1803,9 +1815,9 @@ int main() {
         false, scene, list);
     pass &= Check(steps.GetStep() == TutorialStep::Mobility &&
         FindText(list, "COCKPIT MOBILITY CONTROL TEST", 360, 140, 1.25f) >= 0 &&
-        FindText(list, "ARMOR", 44, 628, 1.2f) >= 0,
+        FindText(list, "ARMOR", 44, 628, 1.3f) >= 0,
         "Mobility step connects the cockpit and enables armor");
-    const int armorText = FindText(list, "ARMOR", 44, 628, 1.2f);
+    const int armorText = FindText(list, "ARMOR", 44, 628, 1.3f);
     pass &= Check(armorText >= 0 &&
         list.GetCommands()[armorText].placement == UiPlacement::LeftEdge &&
         Near(UiLayout(2560.0f, 1080.0f).Map(
@@ -1860,7 +1872,7 @@ int main() {
     pass &= Check(steps.GetStep() == TutorialStep::Defense &&
         FindText(list, "HOLD POSITION. WATCH THE SHIELD ABSORB THE HIT.",
             360, 168) >= 0 &&
-        FindText(list, "SHIELD", 44, 588, 1.2f) >= 0,
+        FindText(list, "SHIELD", 44, 588, 1.3f) >= 0,
         "Defense step enables shield information");
     const RocketPreviewTrajectory lockPath =
         player.GetLeftArm().GetRocketPreviewTrajectory(
@@ -1909,7 +1921,7 @@ int main() {
         "HP damage draws the original red overlay");
     BuildFullGameUi(flow, nullptr, nullptr, player, 0.0, cockpit,
         false, scene, list);
-    pass &= Check(FindText(list, "SHIELD", 44, 588, 1.2f) >= 0 &&
+    pass &= Check(FindText(list, "SHIELD", 44, 588, 1.3f) >= 0 &&
         FindRectangle(list, 164, 634, 13, 10, 0.95f) >= 0,
         "Shield and armor use original coordinates");
     player.ReceivePlayerHit(PlayerHitType::Projectile);
@@ -1920,7 +1932,7 @@ int main() {
     CombatSession day1(BattlePreviewKind::Day1, player);
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
-    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) >= 0 &&
         FindText(list, "15 / 15", CenteredTextX("15 / 15"), 38, 1.2f) >= 0 &&
         DefenseCellIs(list, 0, {0.42f, 1.0f, 0.62f, 0.95f}) &&
         DefenseCellIs(list, 13, {0.42f, 1.0f, 0.62f, 0.95f}) &&
@@ -1984,13 +1996,15 @@ int main() {
     };
     bool onlyCoreIsRed = defense.GetDefenseState() == DefenseState::ShieldFading &&
         defense.GetBaseHitPoints() == 1 && checkedPartial &&
-        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
+        FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) >= 0 &&
         FindText(list, "1 / 15", CenteredTextX("1 / 15"), 38, 1.2f) >= 0 &&
         topPanel > baseCell && topWarning > topPanel &&
         alertIsCenteredAt(1280.0f, 720.0f) &&
         alertIsCenteredAt(1600.0f, 900.0f) &&
         alertIsCenteredAt(2560.0f, 1080.0f) &&
         warningPanel >= 0 && centerWarning > warningPanel &&
+        list.GetCommands()[centerWarning].textStyle == UiTextStyle::Warning &&
+        list.GetCommands()[topWarning].textStyle == UiTextStyle::Outlined &&
         Near(list.GetCommands()[centerWarning].color.r, 1.0f) &&
         Near(list.GetCommands()[centerWarning].color.g, 0.20f) &&
         FindText(list, "BASE EXPOSED",
@@ -2080,8 +2094,8 @@ int main() {
     cockpit.Start(CockpitMode::FullStartup);
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
-    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) >= 0 &&
-        FindText(list, "ARMOR", 44, 628, 1.2f) < 0 &&
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) >= 0 &&
+        FindText(list, "ARMOR", 44, 628, 1.3f) < 0 &&
         FindText(list, "READY - PRESS ENTER / GAMEPAD START TO START",
             405, 300, 1.5f) < 0,
         "Battle startup stages HUD and hides Ready text");
@@ -2090,7 +2104,7 @@ int main() {
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
     pass &= Check(FindText(list, "WARNING", 560, 260, 1.8f) >= 0 &&
-        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0,
+        FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) < 0,
         "Emergency shutdown covers the battle HUD");
     cockpit.SetEmergency(true, 0.5f);
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
@@ -2104,7 +2118,7 @@ int main() {
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list);
     pass &= Check(FindRectangle(list, 0, -360, 1280, 720) >= 0 &&
-        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0,
+        FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) < 0,
         "Cinematic curtain suppresses battle HUD");
     cockpit.Start(CockpitMode::FullStartup);
     constexpr FlowPhase startupPhases[]{FlowPhase::Tutorial, FlowPhase::Day1,
@@ -2227,22 +2241,22 @@ int main() {
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::CenterOnly, &briefing, &reveal);
     const std::size_t beforeShield = list.GetCommands().size();
-    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
-        12, 1.2f) < 0, "Base HP stays hidden before shield activation");
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f),
+        12, 1.3f) < 0, "Base HP stays hidden before shield activation");
     reveal.Update(true, false, TutorialStep::VisualLink);
     BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::CenterOnly, &briefing, &reveal);
     pass &= Check(list.GetCommands().size() > beforeShield &&
-        FindText(list, "BASE HP", CenteredTextX("BASE HP"),
-            12, 1.2f) < 0,
+        FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f),
+            12, 1.3f) < 0,
         "Base HP first appears at the center during shield activation");
     reveal.CompleteAll();
     BuildFullGameUi(flow, &tutorial, nullptr, player, 0.0, cockpit,
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::CenterOnly, &briefing, &reveal);
-    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
-        12, 1.2f) >= 0, "Base HP reaches its original destination");
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f),
+        12, 1.3f) >= 0, "Base HP reaches its original destination");
 
     flow.phase = FlowPhase::Day1;
     cockpit.Start(CockpitMode::QuickStartup);
@@ -2257,7 +2271,7 @@ int main() {
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::Both, nullptr, &cockpitReveal);
     pass &= Check(list.GetCommands().size() > hiddenStartupCommands &&
-        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0 &&
+        FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) < 0 &&
         FindText(list, "COMBAT STARTUP", 460, 152, 1.2f) >= 0,
         "startup draws a centered Base group under readable check text");
     flow.presentation = FlowPresentation::Opening;
@@ -2268,7 +2282,7 @@ int main() {
         720.0f * flow.curtainAmount, 1280, 720);
     pass &= Check(FindText(list, "COMBAT STARTUP", 460, 152, 1.2f) >
             openingCurtain &&
-        FindText(list, "BASE HP", CenteredTextX("BASE HP"), 12, 1.2f) < 0,
+        FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f), 12, 1.3f) < 0,
         "startup HUD and check text remain visible above the opening curtain");
     flow.presentation = FlowPresentation::Normal;
     cockpit.Reset();
@@ -2277,8 +2291,8 @@ int main() {
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::Both, nullptr, &cockpitReveal);
-    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
-            12, 1.2f) < 0 &&
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f),
+            12, 1.3f) < 0 &&
         FindText(list, "DODGE", 610, 610, 1.3f) < 0,
         "shutdown keeps all HUD groups hidden before reboot");
     for (int tick = 60; tick >= 6; --tick) {
@@ -2288,8 +2302,8 @@ int main() {
     BuildFullGameUi(flow, nullptr, &day1, player, 0.0, cockpit,
         false, scene, list, 0.0f, 1280, 720, nullptr,
         RadarDisplayMode::Both, nullptr, &cockpitReveal);
-    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP"),
-            12, 1.2f) >= 0 &&
+    pass &= Check(FindText(list, "BASE HP", CenteredTextX("BASE HP", 1.3f),
+            12, 1.3f) >= 0 &&
         FindText(list, "DODGE", 610, 610, 1.3f) >= 0 &&
         FindText(list, "FWD", 1151.5f, 440.0f) < 0 &&
         FindRectangle(list, 460, 222, 286, 184) < 0 &&
@@ -2305,7 +2319,7 @@ int main() {
         UiDrawList original;
         original.SetTextShadowEnabled(true);
         original.SetPlacement(UiPlacement::LeftEdge);
-        original.Text("ARMOR", 44, 628, 1.2f);
+        original.Text("ARMOR", 44, 628, 1.3f, {}, UiTextStyle::OutlinedBold);
         original.Rectangle(164, 634, 13, 10, {});
         const UiLayout layout(static_cast<float>(width),
             static_cast<float>(height));

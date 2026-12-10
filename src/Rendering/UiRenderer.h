@@ -11,6 +11,7 @@
 struct UiColor { float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f; };
 struct StoryConfig;
 enum class UiPlacement { Safe, Cover, FullViewport, FullWidth, LeftEdge, RightEdge };
+enum class UiTextStyle { Default, Outlined, OutlinedBold, Warning };
 struct UiCommand {
     std::string image;
     float x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
@@ -19,6 +20,7 @@ struct UiCommand {
     bool cropStory = false;
     float rotationRadians = 0.0f;
     UiPlacement placement = UiPlacement::Safe;
+    UiTextStyle textStyle = UiTextStyle::Default;
 };
 
 class UiDrawList {
@@ -38,7 +40,7 @@ public:
     void RotatedRectangle(float centerX, float centerY, float width,
         float height, float radians, UiColor color);
     void Text(std::string_view text, float x, float y, float scale = 1.0f,
-        UiColor color = {});
+        UiColor color = {}, UiTextStyle style = UiTextStyle::Default);
     void MoveRangeTowardCenter(std::size_t firstCommand, int outputWidth,
         int outputHeight, float travelProgress);
     const std::vector<UiCommand>& GetCommands() const { return commands_; }
